@@ -1,20 +1,3 @@
-/**
- * Repairs substores whose status disagrees with their mall's visibility.
- *
- *   npm run repair:substore-status              # dry run
- *   npm run repair:substore-status -- --apply
- *
- * Why this exists: a store's status is stamped at creation from its mall's
- * visibility, then only ever rewritten by the mall's billing transitions. Any
- * change to a mall's visibility that is NOT a billing transition leaves its
- * stores on the old rule — hidden from the public mall page (or wrongly shown
- * on it), with no owner action able to correct them. The MALL_PAYWALL flag did
- * exactly that, in both directions, while it existed.
- *
- * The server also runs this reconciliation at boot and on every renewal sweep;
- * this script is the same call, for repairing production without a deploy.
- * Idempotent — a second run finds nothing.
- */
 import 'dotenv/config';
 import dns from 'node:dns';
 import prisma from '../src/configs/prismaConfig';

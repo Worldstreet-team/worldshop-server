@@ -15,7 +15,6 @@ async function cleanup() {
   await prisma.categoryAttribute.deleteMany({ where: { categoryId: { in: ids } } });
   await prisma.productVariant.deleteMany({ where: { product: { is: { categoryId: { in: ids } } } } });
   await prisma.product.deleteMany({ where: { categoryId: { in: ids } } });
-  // Children first — the tree relation is NoAction, not cascade.
   await prisma.category.deleteMany({ where: { id: { in: ids }, parentId: { not: null } } });
   await prisma.category.deleteMany({ where: { id: { in: ids } } });
 }
@@ -35,7 +34,6 @@ async function leaf(name: string, parentId: string) {
   });
 }
 
-/** A bare listing, enough to exercise the guards. */
 async function listing(categoryId: string, attributes?: Record<string, unknown>) {
   return prisma.product.create({
     data: {
@@ -111,7 +109,6 @@ describe('admin category management', () => {
     expect(result.listingsNeedingRefile).toBe(1);
 
     const after = await prisma.category.findUnique({ where: { id: child.id } });
-    // Detaching would silently promote it to a top-level heading.
     expect(after?.isActive).toBe(false);
     expect(after?.parentId).toBe(parent.id);
   });
@@ -188,15 +185,13 @@ describe('admin category management', () => {
 
     await listing(child.id, { Grade: 'Refurbished' });
     await listing(child.id, { Grade: 'New' });
-    await listing(child.id); // no value at all
+    await listing(child.id);
 
-    // Dropping an option strands the listing that used it.
     const dropped = await adminCategory.updateAttribute(child.id, attr.id, {
       options: ['New', 'Used'],
     });
     expect(dropped.listingsNowInvalid).toBe(1);
 
-    // Making it required additionally strands the one with no value.
     const required = await adminCategory.updateAttribute(child.id, attr.id, { isRequired: true });
     expect(required.listingsNowInvalid).toBe(2);
   });
@@ -221,8 +216,6 @@ describe('admin category management', () => {
     const result = await adminCategory.deleteAttribute(child.id, attr.id, true);
     expect(result.listingsCleared).toBe(1);
 
-    // The orphaned key must go, or the vendor's next edit is rejected for
-    // referencing an attribute the category no longer defines.
     const after = await prisma.product.findUnique({ where: { id: used.id } });
     expect(after?.attributes).toEqual({});
   });

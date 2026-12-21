@@ -88,7 +88,6 @@ describe('buyer–vendor chat', () => {
     expect(l?.inquiryCount).toBe(1);
     expect(s?.inquiryCount).toBe(1);
 
-    // A follow-up continues the thread — it is not a second inquiry.
     await chat.startConversation(buyer, { listingId: listing.id, message: 'Can you deliver?' });
 
     const threads = await prisma.conversation.findMany({ where: { storeId: store.id } });
@@ -103,7 +102,6 @@ describe('buyer–vendor chat', () => {
     const listing = await makeListing(store.id);
     const buyer = await makeBuyer('two');
 
-    // Its listings are not browsable, so there was nothing to find.
     await expect(
       chat.startConversation(buyer, { listingId: listing.id, message: 'Hello there' }),
     ).rejects.toThrow(/not found/i);
@@ -136,7 +134,6 @@ describe('buyer–vendor chat', () => {
 
     const convo = await chat.startConversation(buyer, { listingId: listing.id, message: 'Hi there' });
 
-    // 404 rather than 403 — whether the thread exists is not their business.
     await expect(chat.getConversation(stranger, convo!.id)).rejects.toThrow(/not found/i);
     await expect(chat.sendMessage(stranger, convo!.id, 'Butting in')).rejects.toThrow(/not found/i);
   });
@@ -173,7 +170,6 @@ describe('buyer–vendor chat', () => {
     const messages = await prisma.message.findMany({ where: { conversationId: convo!.id } });
     expect(messages[0].readAt).not.toBeNull();
 
-    // The vendor reading their own reply would make "seen" meaningless.
     await chat.sendMessage(store.ownerId, convo!.id, 'My reply');
     await chat.markRead(store.ownerId, convo!.id);
 
@@ -197,12 +193,10 @@ describe('buyer–vendor chat', () => {
     const thread = await prisma.conversation.findUnique({ where: { id: answered!.id } });
     expect(thread?.vendorFirstReplyAt).not.toBeNull();
 
-    // One of two threads answered — unanswered threads count against the rate.
     const s = await prisma.store.findUnique({ where: { id: store.id } });
     expect(s?.responseRate).toBe(0.5);
     expect(s?.avgResponseMins).toBe(0);
 
-    // A second reply in the same thread must not move the first-reply time.
     const before = thread!.vendorFirstReplyAt!.getTime();
     await chat.sendMessage(store.ownerId, answered!.id, 'Following up');
     const after = await prisma.conversation.findUnique({ where: { id: answered!.id } });
@@ -216,7 +210,6 @@ describe('buyer–vendor chat', () => {
 
     const convo = await chat.startConversation(buyer, { listingId: listing.id, message: 'Anchor question' });
 
-    // A message the vendor ignored is not evidence of contact.
     expect(await chat.hasRepliedConversation(store.id, buyer)).toBe(false);
 
     await chat.sendMessage(store.ownerId, convo!.id, 'Anchor reply');
@@ -229,7 +222,6 @@ describe('buyer–vendor chat', () => {
     const otherListing = await makeListing(otherStore.id);
     const myListing = await makeListing(store.id);
 
-    // The vendor of `store` is also a buyer at `otherStore`.
     const alsoBuyer = store.ownerId;
     await chat.startConversation(alsoBuyer, { listingId: otherListing.id, message: 'Buying something' });
 
@@ -245,8 +237,8 @@ describe('buyer–vendor chat', () => {
     expect(selling.conversations[0].storeId).toBe(store.id);
 
     const summary = await chat.getUnreadSummary(alsoBuyer);
-    expect(summary.selling).toBe(1); // the customer's message
-    expect(summary.buying).toBe(0); // their own outgoing message
+    expect(summary.selling).toBe(1);
+    expect(summary.buying).toBe(0);
   });
 
   it('re-opens an archived thread when someone replies into it', async () => {
@@ -289,7 +281,6 @@ describe('buyer–vendor chat', () => {
 
     const message = await prisma.message.findFirst({ where: { conversationId: convo!.id } });
     expect(message?.hasContactInfo).toBe(true);
-    // Default policy is measure-not-intervene.
     expect(message?.body).toContain('08031234567');
   });
 
@@ -312,7 +303,6 @@ describe('buyer–vendor chat', () => {
     await chat.sendMessage(store.ownerId, convo!.id, 'Sold, sorry');
     await prisma.product.delete({ where: { id: listing.id } });
 
-    // The vendor's response record must survive the listing going away.
     const thread = await prisma.conversation.findUnique({
       where: { id: convo!.id },
       include: { messages: true },

@@ -2,7 +2,6 @@ import { Request, Response, NextFunction } from 'express';
 import catchAsync from './catchAsync';
 import prisma from '../configs/prismaConfig';
 
-// Format uptime in readable format
 const formatUptime = (seconds: number): string => {
   const days = Math.floor(seconds / 86400);
   const hours = Math.floor((seconds % 86400) / 3600);
@@ -18,7 +17,6 @@ const formatUptime = (seconds: number): string => {
   return parts.length > 0 ? parts.join(' ') : '0s';
 };
 
-// Simple ping function
 export const pingServer = async (
   url: string,
 ): Promise<'online' | 'offline'> => {
@@ -30,12 +28,6 @@ export const pingServer = async (
   }
 };
 
-/**
- * Ping the database Prisma actually talks to. This used to read
- * `mongoose.connection.readyState`, but nothing in this server connects
- * mongoose — so it reported "disconnected" even while every query succeeded,
- * which made the field useless as a signal.
- */
 const checkDatabase = async (): Promise<'connected' | 'disconnected'> => {
   try {
     await prisma.$runCommandRaw({ ping: 1 });
@@ -45,7 +37,6 @@ const checkDatabase = async (): Promise<'connected' | 'disconnected'> => {
   }
 };
 
-// Simple health check middleware
 export const healthCheck = catchAsync(
   async (req: Request, res: Response, next: NextFunction) => {
     const dbStatus = await checkDatabase();

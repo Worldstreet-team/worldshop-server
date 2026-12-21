@@ -1,17 +1,3 @@
-/**
- * Backfills `country: "NG"` onto every Store, Mall and Product document that
- * predates the field.
- *
- *   npm run backfill:country              # dry run
- *   npm run backfill:country -- --apply
- *
- * Why this exists: going global added `country String @default("NG")` to all
- * three models, but a Prisma `@default` is applied on WRITE only — existing
- * Mongo documents simply lack the field, and a browse filter like
- * `where: { country: 'NG' }` will NOT match them (see backfill-store-kind.ts
- * for the same trap). Run once, right after `prisma db push`, before deploying
- * the country filter. Idempotent and additive.
- */
 import 'dotenv/config';
 import dns from 'node:dns';
 import prisma from '../src/configs/prismaConfig';

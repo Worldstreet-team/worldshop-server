@@ -17,7 +17,6 @@ async function cleanupCategories() {
   const ids = cats.map((c) => c.id);
   if (ids.length) {
     await prisma.categoryAttribute.deleteMany({ where: { categoryId: { in: ids } } });
-    // Children first — the tree relation is NoAction, not cascade.
     await prisma.category.deleteMany({ where: { id: { in: ids }, parentId: { not: null } } });
     await prisma.category.deleteMany({ where: { id: { in: ids } } });
   }
@@ -42,7 +41,6 @@ async function cleanupStores() {
   await prisma.userProfile.deleteMany({ where: { userId: { startsWith: PREFIX } } });
 }
 
-/** A store at a chosen subscription status, with no real payment involved. */
 async function makeStore(name: string, status: 'DRAFT' | 'ACTIVE' = 'DRAFT') {
   const ownerId = `${PREFIX}${name}`;
   await createTestUser({ userId: ownerId });
@@ -144,8 +142,6 @@ describe('vendor listings', () => {
       attributes: { Condition: 'New' },
     });
 
-    // Reproduces a pre-pivot listing whose flat category later gained children,
-    // which create/update guards never see.
     await prisma.product.update({
       where: { id: listing.id },
       data: { categoryId: parentCategoryId },
@@ -259,7 +255,6 @@ describe('vendor listings', () => {
     let visible = await listingService.listPublicListings({ page: 1, limit: 50, search: 'Reveal' });
     expect(visible.total).toBe(0);
 
-    // Exactly what a successful subscription charge does.
     await prisma.store.update({ where: { id: store.id }, data: { status: 'ACTIVE' } });
 
     visible = await listingService.listPublicListings({ page: 1, limit: 50, search: 'Reveal' });

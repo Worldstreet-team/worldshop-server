@@ -1,18 +1,3 @@
-/**
- * Seeds the subscription plans. Additive and idempotent — safe to re-run, and
- * safe against the production database (it never deletes).
- *
- *   npm run seed:plans              # dry run
- *   npm run seed:plans -- --apply
- *
- * Amounts are USD minor units, matching the WorldStreet dollar wallet, which
- * already recognises `worldshop` as a spending platform. $20.00 = 2000.
- *
- * The free plan is not seeded by default. It exists as a deliberate lever: if
- * paid-only signup proves too steep at launch, seeding `free` lets stores
- * activate through the identical state machine at zero cost, with no code
- * change. Enable it with --with-free-tier.
- */
 import 'dotenv/config';
 import dns from 'node:dns';
 import prisma from '../src/configs/prismaConfig';
@@ -26,10 +11,10 @@ const PLANS = [
   {
     code: 'standard',
     name: 'Standard',
-    amountMinor: 10000, // $100.00
+    amountMinor: 10000,
     currency: 'USD',
-    intervalMonths: 1, // same date each month, not every 30 days
-    intervalDays: 30, // fallback only; ignored while intervalMonths is set
+    intervalMonths: 1,
+    intervalDays: 30,
     graceDays: 7,
     listingLimit: null as number | null,
     perks: [
@@ -44,14 +29,13 @@ const PLANS = [
   {
     code: 'mall-standard',
     name: 'Mall',
-    amountMinor: 30000, // $300.00
+    amountMinor: 30000,
     currency: 'USD',
     intervalMonths: 1,
     intervalDays: 30,
     graceDays: 7,
     listingLimit: null as number | null,
     kind: 'MALL',
-    // The column keeps its schema name; the product calls these "stores".
     substoreLimit: 6,
     perks: [
       'Your own mall page in the marketplace',

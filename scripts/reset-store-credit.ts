@@ -1,22 +1,3 @@
-/**
- * Zeroes every store's subscription credit.
- *
- *   npm run reset:credit              # dry run
- *   npm run reset:credit -- --apply
- *
- * Written after an audit (2026-07-26) found that the vendor balances converted
- * into credit were backed by Flutterwave TEST-mode transactions: the payments
- * verified cleanly against the sandbox, but no money ever moved. Only one real
- * charge has ever reached the platform ($3.49, order WS-20260710-T8R6A), and
- * that buyer was the platform owner, who waived it.
- *
- * The credit is removed by writing a REVERSAL entry per store rather than by
- * overwriting the balance, so the audit trail shows the grant, the reversal
- * and the reason. `Store.creditMinor` is only ever the running total of those
- * entries.
- *
- * Idempotent: a store already at zero is skipped, so re-running is a no-op.
- */
 import 'dotenv/config';
 import dns from 'node:dns';
 import prisma from '../src/configs/prismaConfig';

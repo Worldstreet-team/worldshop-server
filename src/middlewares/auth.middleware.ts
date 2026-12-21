@@ -2,11 +2,6 @@ import { Request, Response, NextFunction } from 'express';
 import { getAuth, clerkClient } from '@clerk/express';
 import prisma from '../configs/prismaConfig';
 
-/**
- * requireAuth — Protects routes that need an authenticated user.
- * Uses Clerk to verify the session token and attaches user info to req.user.
- * Also fetches the role from the UserProfile in our database.
- */
 export async function requireAuth(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const auth = getAuth(req);
@@ -19,10 +14,8 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
       return;
     }
 
-    // Fetch Clerk user details for name/email
     const clerkUser = await clerkClient.users.getUser(auth.userId);
 
-    // Fetch the role from our database
     const profile = await prisma.userProfile.findUnique({
       where: { userId: auth.userId },
       select: { role: true },
@@ -45,11 +38,6 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
   }
 }
 
-/**
- * optionalAuth — Attempts to authenticate but does NOT reject
- * unauthenticated requests. Use for routes that behave differently
- * for logged-in vs guest users (e.g. cart, product reviews).
- */
 export async function optionalAuth(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const auth = getAuth(req);

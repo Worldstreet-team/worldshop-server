@@ -9,20 +9,6 @@ import * as reviewController from '../controllers/marketplace.review.controller'
 
 const router = Router();
 
-/**
- * GET /api/v1/listings
- * Public browse. Filters:
- *   categoryId, country, state, search, page, limit
- *   deals=1              — only listings on a live vendor-set deal, ending
- *                          soonest first
- *   attr.<Name>=<Value>  — faceted filter on the structured attribute layer,
- *                          e.g. ?attr.Size=XL&attr.Condition=New
- *
- * Only the admin-defined attributes are filterable. Vendor custom fields are
- * intentionally not searchable here: free-form labels have no shared
- * vocabulary, so a "Colour" facet would fragment across every spelling
- * vendors happen to use.
- */
 router.get(
   '/',
   catchAsync(async (req: Request, res: Response) => {
@@ -58,11 +44,6 @@ router.get(
   }),
 );
 
-/**
- * GET /api/v1/listings/:idOrSlug
- * A single public listing. Declared after the review routes below would be a
- * bug — but those are more specific paths, so ordering is safe either way.
- */
 router.get(
   '/:idOrSlug',
   catchAsync(async (req: Request, res: Response, next: NextFunction) => {
@@ -73,9 +54,6 @@ router.get(
   }),
 );
 
-// ─── Reviews on a listing ───────────────────────────────────────
-// Anchored to chat: reviewing requires having messaged the seller about this
-// item, and the verified badge requires that they replied.
 router.get('/:id/reviews', reviewController.listForListing);
 router.get('/:id/reviews/eligibility', requireAuth, reviewController.eligibility);
 router.get('/:id/reviews/mine', requireAuth, reviewController.mine);

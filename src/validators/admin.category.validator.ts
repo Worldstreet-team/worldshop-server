@@ -1,6 +1,5 @@
 import { z } from 'zod';
 
-// ─── Create Category ────────────────────────────────────────────
 export const createCategorySchema = z.object({
   name: z.string().min(1, 'Category name is required').max(100),
   description: z.string().max(500).optional().nullable(),
@@ -13,22 +12,11 @@ export const createCategorySchema = z.object({
 
 export type CreateCategoryInput = z.infer<typeof createCategorySchema>;
 
-// ─── Update Category ────────────────────────────────────────────
 export const updateCategorySchema = createCategorySchema.partial().extend({
-  /**
-   * Renaming keeps the existing slug unless this is set. Category slugs appear
-   * in browse URLs and vendor bookmarks, so silently re-slugging on every
-   * rename breaks links as a side effect of fixing a typo.
-   */
   regenerateSlug: z.boolean().optional(),
 });
 
 export type UpdateCategoryInput = z.infer<typeof updateCategorySchema>;
-
-// ─── Category Attributes ────────────────────────────────────────
-// The structured, filterable layer. Vendors fill these in; buyers filter on
-// them. Anything that does not belong in a controlled vocabulary should be a
-// per-product custom field instead.
 
 export const createAttributeSchema = z
   .object({
@@ -75,7 +63,6 @@ export const updateAttributeSchema = z.object({
 
 export type UpdateAttributeInput = z.infer<typeof updateAttributeSchema>;
 
-// ─── Admin Category Query ───────────────────────────────────────
 export const adminCategoryQuerySchema = z.object({
   includeInactive: z.enum(['true', 'false']).default('true').transform((v) => v === 'true'),
 });

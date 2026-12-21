@@ -1,16 +1,3 @@
-/**
- * Admin category and attribute management.
- *
- * The taxonomy is exactly two levels deep — top-level categories are browse
- * headings, leaves are where listings and attributes live. Every guard in this
- * file exists to keep that invariant true, because `listing.service.ts` relies
- * on it: a listing can only be filed against a leaf, and its attributes come
- * from that leaf's `CategoryAttribute` rows.
- *
- * Attributes are the *structured* layer — controlled vocabulary, validated on
- * publish, and the only thing buyers can filter on. Detail that does not
- * belong in a shared vocabulary is a per-product custom field instead.
- */
 import createError from 'http-errors';
 import prisma from '../configs/prismaConfig';
 import { slugify } from '../utils/slugify';
@@ -22,11 +9,6 @@ import type {
 } from '../validators/admin.category.validator';
 import { signCategoryRecord, signCategoryRecords } from '../utils/signUrl';
 
-/**
- * "Has no parent" in MongoDB means either an explicit null or a field that was
- * never written — Prisma treats those as different, so matching only `null`
- * silently omits rows created without the key.
- */
 const NO_PARENT = [{ parentId: null }, { parentId: { isSet: false } }];
 
 const CATEGORY_INCLUDE = {
@@ -50,10 +32,6 @@ async function uniqueSlug(name: string, excludeId?: string): Promise<string> {
   throw createError(409, 'Too many categories share that name — choose another');
 }
 
-/**
- * A parent must itself be top-level. Without this the taxonomy silently grows
- * a third level, and vendors start filing listings at inconsistent depths.
- */
 async function assertValidParent(parentId: string, selfId?: string) {
   if (selfId && parentId === selfId) throw createError(400, 'A category cannot be its own parent');
 
@@ -70,8 +48,6 @@ async function assertValidParent(parentId: string, selfId?: string) {
     );
   }
 
-  // Turning a leaf into a parent would invalidate every listing already filed
-  // against it, since listings may only sit on leaves.
   if (parent._count.products > 0) {
     throw createError(
       409,
@@ -102,7 +78,6 @@ export async function adminListCategories(includeInactive: boolean = true) {
   return signCategoryRecords(mapped);
 }
 
-/** The taxonomy as a tree — what an admin UI and the vendor category picker want. */
 export async function adminCategoryTree(includeInactive: boolean = true) {
   const where = includeInactive ? {} : { isActive: true };
 
@@ -143,9 +118,6 @@ export async function createCategory(input: CreateCategoryInput) {
   const slug = await uniqueSlug(input.name);
 
   const category = await prisma.category.create({
-    // parentId is written explicitly, even when absent: an unset field and an
-    // explicit null are different values in MongoDB, and only one of them
-    // matches a `parentId: null` filter.
     data: { ...input, parentId: input.parentId ?? null, slug },
     include: CATEGORY_INCLUDE,
   });
@@ -176,8 +148,6 @@ export async function updateCategory(id: string, input: UpdateCategoryInput) {
     where: { id },
     data: {
       ...data,
-      // Renaming does not move the URL unless asked. Category slugs are in
-      // browse links and vendor bookmarks.
       ...(regenerateSlug && input.name ? { slug: await uniqueSlug(input.name, id) } : {}),
     },
     include: CATEGORY_INCLUDE,
@@ -186,15 +156,6 @@ export async function updateCategory(id: string, input: UpdateCategoryInput) {
   return signCategoryRecord(category);
 }
 
-/**
- * Soft-deletes a category. Categories are never hard-deleted — listings point
- * at them, and removing the row would orphan live data.
- *
- * Deactivating a parent deactivates its children too. The previous behaviour
- * detached them (`parentId: null`), which quietly promoted subcategories to
- * top-level headings — and every listing filed against them instantly became
- * unpublishable, since listings may only sit on leaves.
- */
 export async function deleteCategory(id: string, moveProductsTo?: string) {
   const category = await prisma.category.findUnique({
     where: { id },
@@ -235,8 +196,6 @@ export async function deleteCategory(id: string, moveProductsTo?: string) {
   return {
     category: updated,
     deactivatedChildren: childIds.length,
-    // Not an error — existing listings keep working, but they cannot be
-    // republished until they are re-filed, so the admin should know.
     listingsNeedingRefile: moveProductsTo ? 0 : strandedListings,
   };
 }
@@ -250,9 +209,6 @@ export async function getCategoryById(id: string) {
   return cat ? signCategoryRecord(cat) : null;
 }
 
-// ── Attributes ──
-
-/** Attributes describe listings, and listings only sit on leaves. */
 async function assertLeaf(categoryId: string) {
   const category = await prisma.category.findUnique({
     where: { id: categoryId },
@@ -289,7 +245,6 @@ export async function createAttribute(categoryId: string, input: CreateAttribute
     data: {
       categoryId,
       ...input,
-      // Only a controlled vocabulary makes a usable facet.
       isFilterable: input.isFilterable ?? input.type === 'SELECT',
     },
   });
@@ -297,19 +252,9 @@ export async function createAttribute(categoryId: string, input: CreateAttribute
 
 export type AttributeUpdateResult = {
   attribute: Awaited<ReturnType<typeof prisma.categoryAttribute.update>>;
-  /** Listings whose stored value is no longer valid after this change. */
   listingsNowInvalid: number;
 };
 
-/**
- * Updates an attribute definition and reports how many existing listings the
- * change invalidates.
- *
- * Removing an option, or making an optional attribute required, does not break
- * live listings — they stay visible — but it does block their next publish. The
- * count is returned rather than the change refused: tightening standards is a
- * legitimate admin action, and the admin should simply see the blast radius.
- */
 export async function updateAttribute(
   categoryId: string,
   attributeId: string,
@@ -350,14 +295,6 @@ export async function updateAttribute(
   };
 }
 
-/**
- * How many listings in this category hold a value this definition would now
- * reject — or are missing a value that just became required.
- *
- * Counted in application code rather than a query: the values live inside a
- * JSON column, and Mongo cannot express "key exists but is outside this list"
- * without a scan anyway. Categories hold thousands of listings at most.
- */
 async function countInvalidListings(
   categoryId: string,
   name: string,
@@ -386,12 +323,6 @@ async function countInvalidListings(
   return invalid;
 }
 
-/**
- * Deletes an attribute definition. Listings keep whatever value they stored —
- * the key simply becomes an orphan, and their next update is rejected for
- * referencing an attribute the category no longer defines. So the count is
- * reported, and a non-zero count needs `force`.
- */
 export async function deleteAttribute(categoryId: string, attributeId: string, force = false) {
   await assertLeaf(categoryId);
 
@@ -417,7 +348,6 @@ export async function deleteAttribute(categoryId: string, attributeId: string, f
     );
   }
 
-  // Clear the orphaned key so vendors are not blocked from editing later.
   for (const listing of affected) {
     const attrs = { ...((listing.attributes ?? {}) as Record<string, unknown>) };
     delete attrs[attribute.name];
@@ -433,7 +363,6 @@ export async function deleteAttribute(categoryId: string, attributeId: string, f
   return { deleted: attribute.name, listingsCleared: affected.length };
 }
 
-/** Bulk reorder for drag-and-drop in the admin UI. */
 export async function reorderAttributes(categoryId: string, orderedIds: string[]) {
   await assertLeaf(categoryId);
 

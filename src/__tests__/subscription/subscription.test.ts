@@ -2,8 +2,6 @@ import { describe, it, expect, beforeAll, afterEach, vi, beforeEach } from 'vite
 import prisma from '../../configs/prismaConfig';
 import { createTestUser } from '../helpers';
 
-// The wallet is a separate service; these tests exercise the state machine
-// around it, not the HTTP call. `chargeWalletUsd` is the only boundary.
 const chargeWalletUsd = vi.hoisted(() => vi.fn());
 vi.mock('../../services/payment/providers/wallet.provider', () => ({ chargeWalletUsd }));
 
@@ -41,7 +39,6 @@ async function makeStore(name: string) {
   });
 }
 
-/** Same reference every time, so re-granting exercises the idempotency guard. */
 function grantCredit(storeId: string, amountMinor: number) {
   return creditService.recordCredit({
     storeId,
@@ -68,13 +65,11 @@ describe('monthly billing periods', () => {
   const iso = (d: Date) => d.toISOString().slice(0, 10);
 
   it('lands on the same date next month, not 30 days later', () => {
-    // 30-day cycles would give 2026-04-02 and drift a day every month.
     expect(iso(subscriptionService.addInterval(new Date('2026-03-03T09:00:00Z'), monthly)))
       .toBe('2026-04-03');
   });
 
   it('clamps to the end of a shorter month instead of overflowing', () => {
-    // Naive month arithmetic rolls 31 Jan into 3 March, skipping February.
     expect(iso(subscriptionService.addInterval(new Date('2026-01-31T09:00:00Z'), monthly)))
       .toBe('2026-02-28');
     expect(iso(subscriptionService.addInterval(new Date('2026-05-31T09:00:00Z'), monthly)))
@@ -139,10 +134,7 @@ describe('store subscriptions', () => {
 
     const pub = await storeService.getPublicStoreBySlug(store.slug);
     expect(pub).not.toBeNull();
-    // Buyers need these to decide whether to make contact.
     expect(pub).toMatchObject({ id: store.id, slug: store.slug, state: 'Lagos', status: 'ACTIVE' });
-    // Owner identity, account email, credit balance and admin audit fields
-    // are private. A Store field added later stays private until whitelisted.
     for (const key of ['ownerId', 'email', 'creditMinor', 'verifiedBy', 'inquiryCount', 'viewCount', 'updatedAt']) {
       expect(pub, key).not.toHaveProperty(key);
     }
@@ -177,7 +169,6 @@ describe('store subscriptions', () => {
 
     expect(first).toMatchObject({ charged: true, alreadyPaid: false });
     expect(second).toMatchObject({ charged: true, alreadyPaid: true });
-    // The wallet is only ever asked once for a period already paid.
     expect(chargeWalletUsd).toHaveBeenCalledTimes(1);
 
     const charges = await prisma.subscriptionCharge.findMany({ where: { storeId: store.id } });
@@ -203,7 +194,6 @@ describe('store subscriptions', () => {
     const store = await makeStore('grace');
     await subscriptionService.chargeSubscription(store.id);
 
-    // Force the period to have ended, then fail the renewal.
     await prisma.subscription.update({
       where: { storeId: store.id },
       data: { currentPeriodEnd: new Date(Date.now() - 1000) },
@@ -215,7 +205,6 @@ describe('store subscriptions', () => {
 
     const sub = await subscriptionService.getSubscriptionForStore(store.id);
     expect(sub?.status).toBe('GRACE');
-    // Still visible — a failed payment is not the same as leaving.
     expect(await storeService.getPublicStoreBySlug(store.slug)).not.toBeNull();
   });
 
@@ -266,14 +255,13 @@ describe('store subscriptions', () => {
     await subscriptionService.chargeSubscription(store.id, { allowPrepay: true });
     const after = await prisma.subscription.findUnique({ where: { storeId: store.id } });
 
-    // Paying early must extend the existing period, never truncate it.
     expect(after!.currentPeriodEnd!.getTime()).toBeGreaterThan(periodEnd.getTime());
     expect(after!.currentPeriodStart!.getTime()).toBe(periodEnd.getTime());
   });
 
   it('pays from store credit without touching the wallet', async () => {
     const store = await makeStore('credit');
-    await grantCredit(store.id, 1500); // three months
+    await grantCredit(store.id, 1500);
 
     const outcome = await subscriptionService.chargeSubscription(store.id);
 
@@ -291,7 +279,7 @@ describe('store subscriptions', () => {
   it('splits a period between partial credit and the wallet', async () => {
     walletSucceeds();
     const store = await makeStore('partial');
-    await grantCredit(store.id, 200); // $2 of the $5
+    await grantCredit(store.id, 200);
 
     await subscriptionService.chargeSubscription(store.id);
 
@@ -312,7 +300,6 @@ describe('store subscriptions', () => {
     const outcome = await subscriptionService.chargeSubscription(store.id);
 
     expect(outcome).toMatchObject({ charged: false });
-    // Credit must not be consumed by a period the vendor never received.
     const stored = await prisma.store.findUnique({ where: { id: store.id } });
     expect(stored?.creditMinor).toBe(200);
 
@@ -323,7 +310,7 @@ describe('store subscriptions', () => {
   it('never double-spends credit on a replayed grant', async () => {
     const store = await makeStore('replay');
     const first = await grantCredit(store.id, 500);
-    const second = await grantCredit(store.id, 500); // same reference
+    const second = await grantCredit(store.id, 500);
 
     expect(first.applied).toBe(true);
     expect(second.applied).toBe(false);
@@ -354,7 +341,6 @@ describe('store subscriptions', () => {
     const sub = await subscriptionService.getSubscriptionForStore(store.id);
     expect(sub?.status).toBe('CANCELLED');
     expect(sub?.autoRenew).toBe(false);
-    // Paid time is not forfeited by cancelling.
     expect(await storeService.getPublicStoreBySlug(store.slug)).not.toBeNull();
   });
 
@@ -363,7 +349,6 @@ describe('store subscriptions', () => {
     const store = await makeStore('suspended');
     await subscriptionService.chargeSubscription(store.id);
 
-    // Admin takes the store down; a due renewal must not undo that.
     await prisma.store.update({ where: { id: store.id }, data: { status: 'SUSPENDED' } });
     await expect(
       subscriptionService.chargeSubscription(store.id, { allowPrepay: true }),
@@ -378,11 +363,9 @@ describe('store subscriptions', () => {
     await subscriptionService.chargeSubscription(store.id);
     await subscriptionService.cancelSubscription(store.id);
 
-    // Still inside the paid period: the sweep leaves the store visible.
     await subscriptionService.runRenewalSweep();
     expect((await prisma.store.findUnique({ where: { id: store.id } }))?.status).toBe('ACTIVE');
 
-    // Period over: cancellation now takes effect.
     await prisma.subscription.update({
       where: { storeId: store.id },
       data: { currentPeriodEnd: new Date(Date.now() - 1000) },
@@ -390,10 +373,8 @@ describe('store subscriptions', () => {
     await subscriptionService.runRenewalSweep();
     expect((await prisma.store.findUnique({ where: { id: store.id } }))?.status).toBe('EXPIRED');
     expect(await storeService.getPublicStoreBySlug(store.slug)).toBeNull();
-    // The subscription stays CANCELLED so a later payment reads as a resubscribe.
     expect((await prisma.subscription.findUnique({ where: { storeId: store.id } }))?.status).toBe('CANCELLED');
 
-    // Charging a CANCELLED subscription is the resubscribe path.
     const outcome = await subscriptionService.chargeSubscription(store.id);
     expect(outcome.charged).toBe(true);
     const after = await prisma.subscription.findUnique({ where: { storeId: store.id } });
@@ -414,7 +395,6 @@ describe('store subscriptions', () => {
       data: { currentPeriodEnd: lapsedEnd },
     });
 
-    // Two declined attempts in grace: the same period, so the same row.
     walletDeclines();
     await subscriptionService.runRenewalSweep();
     await subscriptionService.runRenewalSweep();
@@ -424,11 +404,9 @@ describe('store subscriptions', () => {
     expect(failed).toHaveLength(1);
     expect(failed[0].attempts).toBe(2);
 
-    // Each attempt used its own wallet key, so a decline is never replayed.
     const keys = chargeWalletUsd.mock.calls.map(([opts]) => opts.idempotencyRef ?? opts.chargeRef);
     expect(new Set(keys).size).toBe(keys.length);
 
-    // Paying now covers the grace days: the period starts where the unpaid one ended.
     walletSucceeds();
     await subscriptionService.chargeSubscription(store.id);
     const after = await prisma.subscription.findUnique({ where: { storeId: store.id } });
@@ -444,10 +422,10 @@ describe('store subscriptions', () => {
       where: { storeId: store.id },
       data: { currentPeriodEnd: new Date(Date.now() - 1000) },
     });
-    await grantCredit(store.id, 200); // $2 of the $5
+    await grantCredit(store.id, 200);
 
     walletDeclines();
-    await subscriptionService.runRenewalSweep(); // debits $2, wallet declines, $2 returned
+    await subscriptionService.runRenewalSweep();
     expect((await prisma.store.findUnique({ where: { id: store.id } }))?.creditMinor).toBe(200);
 
     walletSucceeds();
@@ -457,7 +435,6 @@ describe('store subscriptions', () => {
       where: { storeId: store.id, status: 'PAID' },
       orderBy: { createdAt: 'desc' },
     });
-    // The credit was really taken this time, and the wallet paid the rest.
     expect(paid).toMatchObject({ creditMinor: 200, walletMinor: 300 });
     expect((await prisma.store.findUnique({ where: { id: store.id } }))?.creditMinor).toBe(0);
   });
@@ -471,7 +448,7 @@ describe('store subscriptions', () => {
     await subscriptionService.resumeSubscription(store.id);
     const resumed = await prisma.subscription.findUnique({ where: { storeId: store.id } });
     expect(resumed).toMatchObject({ status: 'ACTIVE', autoRenew: true, cancelledAt: null });
-    expect(chargeWalletUsd).toHaveBeenCalledTimes(1); // only the original payment
+    expect(chargeWalletUsd).toHaveBeenCalledTimes(1);
 
     await subscriptionService.cancelSubscription(store.id);
     await prisma.subscription.update({

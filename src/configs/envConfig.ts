@@ -26,7 +26,6 @@ const {
   WALLET_SERVICE_TOKEN,
 } = process.env;
 
-/** True under `npm start` (NODE_ENV=prod) and conventional 'production'. */
 export const IS_PROD = NODE_ENV === 'prod' || NODE_ENV === 'production';
 
 export {

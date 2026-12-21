@@ -1,14 +1,3 @@
-/**
- * Deletes one user's store so they can register again.
- *
- *   npx ts-node scripts/delete-store-for-user.ts --email=user@example.com          # dry run
- *   npx ts-node scripts/delete-store-for-user.ts --email=user@example.com --apply
- *
- * Prisma emulates the schema's onDelete: Cascade on Mongo, so deleting the
- * Store also removes its Subscription, StoreCreditEntry, Conversation and
- * store-scoped Review rows. Listings reference the store without a cascade,
- * so they are deleted explicitly here.
- */
 import 'dotenv/config';
 import dns from 'node:dns';
 import prisma from '../src/configs/prismaConfig';
@@ -28,7 +17,6 @@ async function main() {
   }
   console.log(`User: ${profile.firstName} ${profile.lastName} <${profile.email}> userId=${profile.userId} role=${profile.role}`);
 
-  // The user's PERSONAL store only — mall substores are deleted via mall tooling.
   const store = await prisma.store.findFirst({ where: { ownerId: profile.userId, kind: 'PERSONAL' } });
   if (!store) {
     console.log('No store found for this user — nothing to delete.');

@@ -1,16 +1,3 @@
-/**
- * Finds variant names that are a near-miss of their own attribute values
- * ("Balck" on a variant whose Colour is "Black") and, with --apply, renames
- * them to the attribute value.
- *
- * The attribute values come from the category's controlled vocabulary, so
- * when the free-typed name is one or two keystrokes away from one of them,
- * the vocabulary is the spelling the seller meant. Names that differ by more
- * than that are left alone: "Black, gold chain" is a description, not a typo.
- *
- *   npm run fix:variant-typos             # dry run: lists what would change
- *   npm run fix:variant-typos -- --apply
- */
 import 'dotenv/config';
 import dns from 'node:dns';
 import prisma from '../src/configs/prismaConfig';
@@ -19,10 +6,8 @@ dns.setServers(['1.1.1.1', '8.8.8.8']);
 
 const apply = process.argv.includes('--apply');
 const MAX_EDITS = 2;
-// Below this a one-letter change is a different word ("Red" / "Rad").
 const MIN_LENGTH = 4;
 
-/** Damerau-Levenshtein (optimal string alignment): a swap counts as one edit. */
 function distance(a: string, b: string): number {
   const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
   for (let j = 1; j <= b.length; j += 1) d[0][j] = j;
@@ -45,14 +30,12 @@ function suggestion(name: string, attributes: unknown): string | null {
   );
   const typed = name.trim().toLowerCase();
   if (typed.length < MIN_LENGTH) return null;
-  // Already spelled like one of its values (any case): nothing to fix.
   if (values.some((v) => v.trim().toLowerCase() === typed)) return null;
 
   const close = values.filter((v) => {
     const edits = distance(typed, v.trim().toLowerCase());
     return edits > 0 && edits <= MAX_EDITS;
   });
-  // Two candidates means the intent is not clear; leave it for a person.
   return close.length === 1 ? close[0].trim() : null;
 }
 

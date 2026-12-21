@@ -13,41 +13,10 @@ import {
 } from '../utils/adminAuthTokens';
 import { sendAdminPasswordResetEmail, sendAdminPasswordSetupEmail } from './email.service';
 
-/**
- * Admin credential auth.
- *
- * The admin console is the one surface that does not use Clerk. Admins sign in
- * with an email and a password they chose through an emailed setup link, and
- * get a server-issued session cookie. Everything else in the app — shoppers,
- * vendors — still authenticates through Clerk and is untouched by this module.
- *
- * No admin ever starts with a known password. A profile promoted to ADMIN has
- * `passwordHash: null` until the person follows their own single-use link, so
- * there is no shared default for an attacker to try against a list of emails.
- */
-
-/**
- * NULLABLE_FIELDS_NOTE — why `usedAt: null` and `revokedAt: null` are written
- * explicitly on every create in this file.
- *
- * Prisma's Mongo connector distinguishes a field holding null from a field that
- * is absent, and `where: { usedAt: null }` matches only the former. Omitting an
- * optional field on create leaves it absent, so the conditional updates that
- * make tokens single-use and sessions revocable would match zero rows and fail
- * silently: every setup link would report itself invalid, and logout would
- * leave the session alive. Verified against the database, not assumed.
- */
-
 const BCRYPT_COST = 12;
 
-/**
- * Compared against when there is no real hash to check, so that "no such user",
- * "not an admin" and "wrong password" all cost one bcrypt round. Without it the
- * response time answers "is this address an admin?" for anyone who asks.
- */
 const DUMMY_HASH = bcrypt.hashSync('password-that-is-never-valid', BCRYPT_COST);
 
-/** More than this many links in an hour and we stop mailing — someone is hammering the form. */
 const MAX_TOKENS_PER_HOUR = 3;
 
 type AdminProfile = {
@@ -69,8 +38,6 @@ const PROFILE_SELECT = {
 } as const;
 
 function toSessionUser(profile: AdminProfile): JwtPayload {
-  // id is UserProfile.userId (the Clerk id), matching what requireAuth sets, so
-  // every existing admin service keeps working against req.user unchanged.
   return {
     id: profile.userId,
     email: profile.email,
@@ -84,16 +51,6 @@ export type AdminLoginResult =
   | { outcome: 'SESSION'; rawToken: string; expiresAt: Date; user: JwtPayload }
   | { outcome: 'SETUP_REQUIRED' };
 
-/**
- * Verifies credentials and opens a session.
- *
- * An admin who has not set a password yet is told so and mailed a fresh setup
- * link, rather than getting a wrong-password error they can do nothing about.
- * That does reveal "this address is an admin without a password" to anyone who
- * guesses it — accepted deliberately: the link only ever lands in the real
- * inbox, the route is rate limited, and the alternative makes every admin's
- * first sign-in a dead end.
- */
 export async function adminLogin(email: string, password: string): Promise<AdminLoginResult> {
   const profile = (await prisma.userProfile.findUnique({
     where: { email },
@@ -106,7 +63,6 @@ export async function adminLogin(email: string, password: string): Promise<Admin
   }
 
   if (!profile.passwordHash) {
-    // Throttled, or repeated sign-in attempts would mail a new link each time.
     if (!(await overTokenLimit(profile.userId))) {
       await issueSetupToken(profile.userId, profile.email, profile.firstName).catch((err: unknown) => {
         globalLog.error('Failed to send setup email on login', { message: (err as Error)?.message });
@@ -118,28 +74,18 @@ export async function adminLogin(email: string, password: string): Promise<Admin
   const ok = await bcrypt.compare(password, profile.passwordHash);
   if (!ok) throw createError(401, 'Invalid email or password');
 
-  // Housekeeping ride-along: Prisma cannot declare a Mongo TTL index, so expired
-  // rows are swept here rather than by a scheduled job.
   await prisma.adminSession.deleteMany({ where: { expiresAt: { lt: new Date() } } });
 
   const { raw, hash } = generateToken();
   const expiresAt = expiresIn(SESSION_TTL_MS);
 
   await prisma.adminSession.create({
-    // revokedAt is written explicitly. See NULLABLE_FIELDS_NOTE below: an
-    // omitted optional field is absent in Mongo, and `revokedAt: null` does not
-    // match an absent field, so revocation would silently never apply.
     data: { userId: profile.userId, tokenHash: hash, expiresAt, revokedAt: null },
   });
 
   return { outcome: 'SESSION', rawToken: raw, expiresAt, user: toSessionUser(profile) };
 }
 
-/**
- * Resolves a session cookie to a user, or null. The role is re-read on every
- * request, so demoting an admin kills their open tabs without needing the
- * revocation sweep to have run first.
- */
 export async function getSessionUser(rawToken: string): Promise<JwtPayload | null> {
   const session = await prisma.adminSession.findUnique({
     where: { tokenHash: hashToken(rawToken) },
@@ -165,7 +111,6 @@ export async function logout(rawToken: string): Promise<void> {
   });
 }
 
-/** Invalidates every unused token of a purpose, so only the newest link works. */
 async function supersedeTokens(userId: string, purpose: 'SETUP' | 'RESET'): Promise<void> {
   await prisma.adminAuthToken.updateMany({
     where: { userId, purpose, usedAt: null },
@@ -180,11 +125,6 @@ async function overTokenLimit(userId: string): Promise<boolean> {
   return recent >= MAX_TOKENS_PER_HOUR;
 }
 
-/**
- * Issues a setup link. Exported because promoting a user to admin needs it too.
- * Throws if the mail fails, so the caller can report it. Returns the expiry so
- * the console can say how long the invite has left without re-reading it.
- */
 export async function issueSetupToken(
   userId: string,
   email: string,
@@ -196,7 +136,6 @@ export async function issueSetupToken(
   const expiresAt = expiresIn(SETUP_TOKEN_TTL_MS);
 
   await prisma.adminAuthToken.create({
-    // usedAt written explicitly — see NULLABLE_FIELDS_NOTE.
     data: { userId, tokenHash: hash, purpose: 'SETUP', expiresAt, usedAt: null },
   });
 
@@ -205,12 +144,6 @@ export async function issueSetupToken(
   return expiresAt;
 }
 
-/**
- * Sends whichever link the account actually needs — setup if they have never
- * had a password, reset if they have. Resolves either way: the controller has
- * already replied 200, since both the response body and its timing would
- * otherwise say whether the address belongs to an admin.
- */
 export async function forgotPassword(email: string): Promise<void> {
   const profile = (await prisma.userProfile.findUnique({
     where: { email },
@@ -229,7 +162,6 @@ export async function forgotPassword(email: string): Promise<void> {
 
   const { raw, hash } = generateToken();
   await prisma.adminAuthToken.create({
-    // usedAt written explicitly — see NULLABLE_FIELDS_NOTE.
     data: {
       userId: profile.userId,
       tokenHash: hash,
@@ -246,11 +178,6 @@ export async function forgotPassword(email: string): Promise<void> {
   });
 }
 
-/**
- * Claims a link token, atomically. The conditional updateMany is what makes it
- * single-use: two requests racing on the same token both try to move usedAt
- * from null, and Mongo lets exactly one of them match.
- */
 async function consumeToken(
   rawToken: string,
   purpose: 'SETUP' | 'RESET',
@@ -280,7 +207,6 @@ async function applyNewPassword(userId: string, password: string, invalidMessage
     select: { role: true },
   });
 
-  // Demoted between requesting the link and following it.
   if (!profile || profile.role !== 'ADMIN') throw createError(400, invalidMessage);
 
   const passwordHash = await bcrypt.hash(password, BCRYPT_COST);
@@ -290,8 +216,6 @@ async function applyNewPassword(userId: string, password: string, invalidMessage
     data: { passwordHash, passwordSetAt: new Date() },
   });
 
-  // A new password ends every session and outstanding link — the point of a
-  // reset is usually that something else got hold of one of them.
   await revokeAdminAccess(userId);
 }
 
@@ -307,7 +231,6 @@ export async function resetPassword(rawToken: string, password: string): Promise
   await applyNewPassword(userId, password, message);
 }
 
-/** Ends every session and kills every outstanding link for a user. */
 export async function revokeAdminAccess(userId: string): Promise<void> {
   const now = new Date();
 

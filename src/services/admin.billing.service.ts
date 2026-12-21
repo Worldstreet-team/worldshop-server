@@ -1,17 +1,3 @@
-/**
- * Admin billing: the subscription plans (what vendors pay) and the revenue
- * those subscriptions bring in.
- *
- * Plans used to change only by editing and re-running
- * scripts/seed-subscription-plans.ts. A price change applies to every
- * subscriber from their next renewal: charges read the plan's price when a
- * period is first billed (see chargeSubscription), so a period already
- * charged, or being retried in grace, keeps the price it started at.
- *
- * Revenue is read straight off the charge rows. SubscriptionCharge and
- * MallSubscriptionCharge record every billing period, PAID or FAILED, with
- * how it was funded, so nothing extra is tracked for this.
- */
 import createError from 'http-errors';
 import prisma from '../configs/prismaConfig';
 import { globalLog as logger } from '../configs/loggerConfig';
@@ -24,8 +10,6 @@ import type {
 } from '../validators/admin.billing.validator';
 
 const DAY_MS = 86_400_000;
-
-// ─── Plans ──────────────────────────────────────────────────────
 
 type PlanCounts = { active: number; grace: number; pending: number; other: number };
 
@@ -40,7 +24,6 @@ function bucket(status: string): keyof PlanCounts {
   return 'other';
 }
 
-/** Every plan, inactive ones included, with how many subscriptions use it. */
 export async function listPlans() {
   const [plans, storeGroups, mallGroups] = await Promise.all([
     prisma.subscriptionPlan.findMany({
@@ -59,8 +42,6 @@ export async function listPlans() {
 
   return plans.map((plan) => ({
     ...plan,
-    // The plan new stores and malls are put on. Deactivating it would stop
-    // every new signup, so the console disables that switch.
     isDefault: plan.code === (plan.kind === 'MALL' ? DEFAULT_MALL_PLAN_CODE : DEFAULT_PLAN_CODE),
     subscribers: counts.get(plan.id) ?? emptyCounts(),
   }));
@@ -73,8 +54,6 @@ export async function createPlan(adminId: string, input: AdminPlanCreateInput) {
   const plan = await prisma.subscriptionPlan.create({
     data: {
       ...input,
-      // A store plan has no substores; never let one carry a limit that
-      // would read as meaning something.
       substoreLimit: input.kind === 'MALL' ? input.substoreLimit : null,
     },
   });
@@ -103,7 +82,6 @@ export async function updatePlan(adminId: string, planId: string, input: AdminPl
     },
   });
 
-  // Prices are what vendors are billed, so every change is on the record.
   logger.info('[AdminBilling] Plan updated', {
     adminId,
     code: plan.code,
@@ -113,10 +91,8 @@ export async function updatePlan(adminId: string, planId: string, input: AdminPl
   return updated;
 }
 
-// ─── Revenue ────────────────────────────────────────────────────
-
 type MonthRow = {
-  month: string; // YYYY-MM, UTC
+  month: string;
   storeMinor: number;
   mallMinor: number;
   walletMinor: number;
@@ -132,7 +108,6 @@ function startOfMonthUtc(d: Date, monthsBack = 0): Date {
   return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - monthsBack, 1));
 }
 
-/** A plan's price per month, so plans on different intervals add up. */
 function monthlyMinor(plan: { amountMinor: number; intervalMonths: number | null; intervalDays: number }) {
   return plan.intervalMonths
     ? plan.amountMinor / plan.intervalMonths
@@ -204,7 +179,6 @@ export async function getRevenue({ months }: AdminRevenueQuery) {
     }),
   ]);
 
-  // ── Monthly series, every month present even when empty ──
   const series: MonthRow[] = [];
   for (let i = months - 1; i >= 0; i--) {
     series.push({
@@ -233,14 +207,11 @@ export async function getRevenue({ months }: AdminRevenueQuery) {
     row.payments += 1;
   }
 
-  // ── Subscriptions by status, and the recurring revenue they carry ──
   const statusCounts = (subs: { status: string }[]) => {
     const out: Record<string, number> = {};
     for (const s of subs) out[s.status] = (out[s.status] ?? 0) + 1;
     return out;
   };
-  // Only subscriptions that will be charged again count: auto-renew on, and
-  // either paid up or in grace (still being retried).
   const recurring = (subs: typeof storeSubs) =>
     Math.round(
       subs
@@ -248,7 +219,6 @@ export async function getRevenue({ months }: AdminRevenueQuery) {
         .reduce((sum, s) => sum + monthlyMinor(s.plan), 0),
     );
 
-  // ── Recent payments across stores and malls ──
   const storeIds = [...new Set(recentStore.map((c) => c.storeId))];
   const mallIds = [...new Set(recentMall.map((c) => c.mallId))];
   const [stores, malls] = await Promise.all([
@@ -301,10 +271,7 @@ export async function getRevenue({ months }: AdminRevenueQuery) {
   return {
     currency: 'USD',
     totals: {
-      // Everything ever billed and paid, however it was funded.
       allTimeMinor: (storeTotal._sum.amountMinor ?? 0) + (mallTotal._sum.amountMinor ?? 0),
-      // The part that came out of vendor wallets: new money. The rest was
-      // store credit the platform already owed.
       allTimeWalletMinor: (storeTotal._sum.walletMinor ?? 0) + (mallTotal._sum.walletMinor ?? 0),
       allTimeCreditMinor: storeTotal._sum.creditMinor ?? 0,
       allTimePayments: storeTotal._count._all + mallTotal._count._all,

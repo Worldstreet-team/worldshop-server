@@ -150,3 +150,6 @@ dist
 
 # Database dumps written by scripts/marketplace-teardown.ts
 backups/
+
+# Images uploaded in development without R2 credentials (utils/localUploads.ts)
+.local-uploads/

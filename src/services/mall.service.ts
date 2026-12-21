@@ -1,16 +1,3 @@
-/**
- * Mall management.
- *
- * A mall is a paid umbrella over substores: any user can create one (kept in
- * DRAFT until the first subscription charge clears — see
- * mall.subscription.service.ts), then create substores inside it. Substores
- * are full Store rows (kind MALL_SUBSTORE) so listings, reviews and chat all
- * reuse the store machinery; their visibility is driven by the MALL's
- * subscription, cascaded onto Store.status by the billing transitions.
- *
- * One mall per user (Mall.ownerId is unique). Owning a mall is independent of
- * owning a personal store — the same user may run both.
- */
 import createError from 'http-errors';
 import prisma from '../configs/prismaConfig';
 import { slugify } from '../utils/slugify';
@@ -29,21 +16,12 @@ import type {
 } from '../validators/mall.validator';
 import { Prisma } from '../../generated/prisma';
 
-// A mall must be paid up to be seen. DRAFT (created, never charged) is not
-// public — that is the paywall. The MALL_PAYWALL flag that briefly let DRAFT
-// through for testing is gone; visibility is the subscription rule again, for
-// malls exactly as for stores.
 const VISIBLE_STATUSES: Prisma.EnumMallStatusFilter = { in: ['ACTIVE', 'GRACE'] };
 
 const VISIBLE_STORE_STATUSES: Prisma.EnumStoreStatusFilter = { in: ['ACTIVE', 'GRACE'] };
 
 export const MAX_FEATURED_LISTINGS = 12;
 
-/**
- * What a buyer may see of a mall. A whitelist for the same reason as
- * PUBLIC_STORE_SELECT: ownerId and anything added later stays private until
- * deliberately listed here.
- */
 const PUBLIC_MALL_SELECT = {
   id: true, name: true, slug: true, description: true, logo: true, banner: true,
   phone: true, whatsapp: true, website: true,
@@ -54,11 +32,6 @@ const PUBLIC_MALL_SELECT = {
 
 export type PublicMall = Prisma.MallGetPayload<{ select: typeof PUBLIC_MALL_SELECT }>;
 
-/**
- * Same collision strategy as store slugs, against the Mall collection. Store
- * and mall slugs live in different namespaces (/stores/:slug vs /malls/:slug),
- * so they may overlap each other but not themselves.
- */
 async function buildUniqueMallSlug(name: string): Promise<string> {
   const base = slugify(name);
   if (!base) {
@@ -73,10 +46,6 @@ async function buildUniqueMallSlug(name: string): Promise<string> {
   throw createError(409, 'Too many malls share that name — please choose another');
 }
 
-// ============================================
-// Owner: the mall itself
-// ============================================
-
 export async function createMall(ownerId: string, input: CreateMallInput) {
   const profile = await prisma.userProfile.findUnique({
     where: { userId: ownerId },
@@ -87,9 +56,6 @@ export async function createMall(ownerId: string, input: CreateMallInput) {
   const existing = await prisma.mall.findUnique({ where: { ownerId }, select: { id: true } });
   if (existing) throw createError(409, 'You already have a mall');
 
-  // Validate the plan BEFORE creating anything: a bad planCode after the
-  // create would strand a subscription-less mall that blocks every retry
-  // with "You already have a mall" and has no delete path.
   await getPlanByCode(input.planCode ?? DEFAULT_MALL_PLAN_CODE, 'MALL');
 
   const slug = await buildUniqueMallSlug(input.name);
@@ -159,11 +125,6 @@ export async function updateMyMall(ownerId: string, input: UpdateMallInput) {
   });
 }
 
-// ============================================
-// Owner: substores
-// ============================================
-
-/** Resolves the caller's mall or 404s. Shared by the substore operations. */
 async function requireOwnedMall(ownerId: string) {
   const mall = await prisma.mall.findUnique({
     where: { ownerId },
@@ -198,16 +159,10 @@ export async function createSubstore(ownerId: string, input: CreateSubstoreInput
         whatsapp: input.whatsapp,
         email: input.email,
         website: input.website,
-        // A substore sits where its mall sits unless the owner says otherwise.
         country: input.country ?? mall.country,
         state: input.state ?? mall.state,
         city: input.city ?? mall.city,
         address: input.address ?? mall.address,
-        // Substores need no first payment of their own — a paid mall's new
-        // counter opens immediately. Under an unpaid mall they start EXPIRED
-        // ("hidden pending the mall's billing"), NOT DRAFT: the payment
-        // cascade flips GRACE/EXPIRED to ACTIVE but deliberately never DRAFT,
-        // which is reserved for substores the owner archived on purpose.
         status: isVisibleStatus(mall.status) ? 'ACTIVE' : 'EXPIRED',
       },
     }),
@@ -217,16 +172,11 @@ export async function createSubstore(ownerId: string, input: CreateSubstoreInput
     }),
   ]);
 
-  // The limit check above is check-then-act; concurrent creates can both
-  // pass it. Re-verify against the real rows (not the denormalised counter)
-  // and roll back if this insert overshot — both racers may retry, but the
-  // limit itself is never exceeded.
   if (limit !== null) {
     const actual = await prisma.store.count({
       where: {
         mallId: mall.id,
         kind: 'MALL_SUBSTORE',
-        // Archived (DRAFT) substores gave their slot back.
         status: { in: ['ACTIVE', 'GRACE', 'EXPIRED', 'SUSPENDED', 'BANNED'] },
       },
     });
@@ -256,12 +206,6 @@ export async function listMySubstores(ownerId: string) {
   return Promise.all(substores.map(signStoreBranding));
 }
 
-/**
- * Every listing across the mall's substores, one query — built for the
- * featured-products picker, which would otherwise fan out one authenticated
- * request per substore. Capped rather than paginated: the pool exists to be
- * scrolled once, and 500 covers a 20-substore mall comfortably.
- */
 export async function listMallListings(
   ownerId: string,
   opts: { status?: 'DRAFT' | 'PUBLISHED' | 'HIDDEN' | 'REMOVED' } = {},
@@ -281,13 +225,8 @@ export async function listMallListings(
   return signProductRecords(listings);
 }
 
-/**
- * A malformed id would make Prisma-on-Mongo throw ("Malformed ObjectID")
- * before any not-found branch — a 500 for what is really a bad URL.
- */
 const OBJECT_ID_RE = /^[0-9a-f]{24}$/;
 
-/** The substore must belong to the caller's mall — anything else is a 404. */
 export async function getOwnedSubstore(ownerId: string, substoreId: string) {
   if (!OBJECT_ID_RE.test(substoreId)) throw createError(404, 'Store not found');
 
@@ -331,16 +270,6 @@ export async function updateSubstore(
   });
 }
 
-/**
- * Deletes an empty substore, or hides one that has history. A substore with
- * listings, reviews or conversations is worth keeping as a record — flip it
- * to DRAFT (off the mall page and out of browse) instead of destroying it.
- *
- * Only billing-state substores (ACTIVE/GRACE/EXPIRED) can be archived:
- * DRAFT already IS archived (a repeat call must not decrement the counter
- * again — that drift would free phantom plan slots), and SUSPENDED/BANNED
- * are admin state an owner action must never overwrite.
- */
 export async function archiveSubstore(ownerId: string, substoreId: string) {
   const substore = await getOwnedSubstore(ownerId, substoreId);
 
@@ -380,12 +309,6 @@ export async function archiveSubstore(ownerId: string, substoreId: string) {
   return { deleted: false as const };
 }
 
-/**
- * Reopens an archived substore. The mirror of archiveSubstore: it re-takes a
- * plan slot (so the limit is enforced again) and rejoins the billing cascade
- * at whatever visibility the mall currently has. Listings stay HIDDEN — the
- * owner republishes deliberately rather than everything springing back.
- */
 export async function restoreSubstore(ownerId: string, substoreId: string) {
   const mall = await requireOwnedMall(ownerId);
   const substore = await getOwnedSubstore(ownerId, substoreId);
@@ -410,50 +333,24 @@ export async function restoreSubstore(ownerId: string, substoreId: string) {
   return signStoreBranding(restored);
 }
 
-// ============================================
-// Substore status reconciliation
-// ============================================
-
 const ALL_MALL_STATUSES = [
   'DRAFT', 'ACTIVE', 'GRACE', 'EXPIRED', 'SUSPENDED', 'BANNED',
 ] as const;
 const VISIBLE_MALL_STATUSES = ALL_MALL_STATUSES.filter((s) => isVisibleStatus(s));
 const HIDDEN_MALL_STATUSES = ALL_MALL_STATUSES.filter((s) => !isVisibleStatus(s));
 
-/** Visible mall, substore stuck EXPIRED → it should be back on air. */
 const STRANDED_SUBSTORES: Prisma.StoreWhereInput = {
   kind: 'MALL_SUBSTORE',
   status: 'EXPIRED',
   mall: { is: { status: { in: VISIBLE_MALL_STATUSES } } },
 };
 
-/** Hidden mall, substore still showing → the renewal sweep would hide it. */
 const OVEREXPOSED_SUBSTORES: Prisma.StoreWhereInput = {
   kind: 'MALL_SUBSTORE',
   status: { in: ['ACTIVE', 'GRACE'] },
   mall: { is: { status: { in: HIDDEN_MALL_STATUSES } } },
 };
 
-/**
- * Re-derives the substore statuses that mall visibility owns.
- *
- * Substore status is CASCADED, not derived: it is stamped once at creation
- * and rewritten by the mall's billing transitions. That leaves a gap whenever
- * a mall's visibility changes WITHOUT a billing transition — which is what
- * turning the MALL_PAYWALL flag on and off did in both directions, and what
- * any future direct edit to Mall.status would do again. Stores keep whatever
- * the old rule stamped, the public mall page filters them out, and nothing
- * brings them back: the Stores page offers Restore only on an archived
- * (DRAFT) store, so the owner is left with a permanently invisible
- * storefront. This is the repair, and the guard against a repeat.
- *
- * Only ACTIVE/GRACE/EXPIRED are touched — the same exclusion cascadeSubstores
- * makes. DRAFT is an owner archive, SUSPENDED/BANNED are moderation; neither
- * is visibility's to overwrite.
- *
- * Idempotent: a second run matches nothing. Safe to run on every sweep.
- * `dryRun` counts what would change without writing — for the repair script.
- */
 export async function reconcileSubstoreStatuses(
   opts: { dryRun?: boolean } = {},
 ): Promise<{ revealed: number; hidden: number }> {
@@ -473,10 +370,6 @@ export async function reconcileSubstoreStatuses(
   return { revealed: revealed.count, hidden: hidden.count };
 }
 
-// ============================================
-// Owner: featured products
-// ============================================
-
 export async function setFeaturedListings(ownerId: string, listingIds: string[]) {
   const mall = await requireOwnedMall(ownerId);
 
@@ -486,7 +379,6 @@ export async function setFeaturedListings(ownerId: string, listingIds: string[])
   }
 
   if (unique.length > 0) {
-    // Every id must be a PUBLISHED listing of one of THIS mall's substores.
     const valid = await prisma.product.count({
       where: {
         id: { in: unique },
@@ -505,15 +397,6 @@ export async function setFeaturedListings(ownerId: string, listingIds: string[])
   });
 }
 
-// ============================================
-// Public
-// ============================================
-
-/**
- * Public mall page. Null for anything a buyer should not see. Bundles the
- * visible substores and the still-valid featured listings — one call renders
- * the whole page.
- */
 export async function getPublicMallBySlug(slug: string) {
   const mall = await prisma.mall.findUnique({ where: { slug }, select: PUBLIC_MALL_SELECT });
   if (!mall || !isVisibleStatus(mall.status)) return null;
@@ -524,8 +407,6 @@ export async function getPublicMallBySlug(slug: string) {
       select: PUBLIC_STORE_SELECT,
       orderBy: [{ listingCount: 'desc' }, { createdAt: 'asc' }],
     }),
-    // Re-filter at read time: a listing hidden or removed since it was
-    // featured silently drops out instead of 404ing the rail.
     mall.featuredListingIds.length > 0
       ? prisma.product.findMany({
           where: {
@@ -548,7 +429,6 @@ export async function getPublicMallBySlug(slug: string) {
   };
 }
 
-/** Browse: only malls currently paid up. */
 export async function listPublicMalls(opts: { page: number; limit: number; country?: string; state?: string }) {
   const where: Prisma.MallWhereInput = {
     status: VISIBLE_STATUSES,

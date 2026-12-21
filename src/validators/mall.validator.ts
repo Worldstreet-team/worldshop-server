@@ -1,7 +1,6 @@
 import { z } from 'zod';
 import { collapseToR2Key } from '../utils/signUrl';
 
-/** See store.validator.ts for why branding images collapse to the bare key. */
 const brandingImageSchema = z
   .string()
   .max(2000)
@@ -10,12 +9,6 @@ const brandingImageSchema = z
   .nullable()
   .optional();
 
-/**
- * ISO 3166-1 alpha-2, upper-cased. Not checked against a country list here:
- * the client owns the location dataset, and an unknown-but-well-formed code
- * costs nothing beyond an empty browse filter. `state` is the subdivision's
- * display name inside that country, so it stays a free string.
- */
 const countrySchema = z
   .string()
   .trim()
@@ -66,21 +59,17 @@ export const updateMallSchema = z.object({
   state: stateSchema.optional(),
   city: z.string().max(60).nullable().optional(),
   address: z.string().max(200).nullable().optional(),
-  // Renaming keeps the old slug unless this is explicitly set.
   regenerateSlug: z.boolean().optional(),
 });
 
 export type UpdateMallInput = z.infer<typeof updateMallSchema>;
 
-/** Substores carry no planCode — the mall's subscription covers them. */
 export const createSubstoreSchema = z.object({
   name: z
     .string()
     .min(3, 'Store name must be at least 3 characters')
     .max(60, 'Store name must be at most 60 characters'),
   description: z.string().max(1000).optional(),
-  // Optional, unlike a personal store: a substore defaults to its mall's
-  // location, which is where its counter physically is.
   country: countrySchema.optional(),
   state: stateSchema.optional(),
   city: z.string().max(60).optional(),

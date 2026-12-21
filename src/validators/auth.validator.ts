@@ -5,9 +5,6 @@ const email = z
   .max(200)
   .transform((value) => value.trim().toLowerCase());
 
-// 8 is the floor, not a recommendation. Composition rules (a digit, a symbol)
-// are deliberately absent — they push people toward predictable substitutions
-// without adding real entropy.
 const password = z
   .string()
   .min(8, 'Password must be at least 8 characters')

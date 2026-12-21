@@ -11,35 +11,12 @@ import type {
   AuthSetupPasswordInput,
 } from '../validators/auth.validator';
 
-/** Last two labels of a hostname. Crude, but it only ever compares two hosts we own. */
 function registrableDomain(host: string): string {
   const name = host.split(':')[0].toLowerCase();
   const labels = name.split('.');
   return labels.length <= 2 ? name : labels.slice(-2).join('.');
 }
 
-/**
- * SameSite is chosen per request rather than hardcoded, because the deployment
- * decides it. When the client and the API share a registrable domain
- * (shop.worldstreetgold.com to shop-api.worldstreetgold.com, or localhost:5173
- * to localhost:3000, where ports do not affect same-site) Lax is correct and
- * keeps the cookie off cross-site requests. When the client is pointed at a
- * different site, such as the raw *.onrender.com host, Lax cookies are never
- * sent back and the admin console appears to sign in and then immediately
- * bounce to the login page. None with Secure is the only thing that works
- * there.
- *
- * Lax is preferred when available: None means the cookie rides along on
- * cross-site requests, and Safari blocks it outright as a third-party cookie.
- * CSRF exposure under None stays small because the CORS allowlist blocks
- * credentialed XHR from other origins, and a form POST cannot send the JSON
- * content type these routes parse.
- *
- * No `domain` attribute: the cookie stays host-only to the API.
- *
- * Exported because clearing a cookie only works when every attribute matches
- * the ones it was set with.
- */
 export function sessionCookieOptions(req: Request, expiresAt?: Date): CookieOptions {
   let clientHost = '';
   try {
@@ -54,7 +31,6 @@ export function sessionCookieOptions(req: Request, expiresAt?: Date): CookieOpti
 
   return {
     httpOnly: true,
-    // SameSite=None is only honoured on a Secure cookie, so the two move together.
     sameSite: crossSite ? 'none' : 'lax',
     secure: crossSite ? true : IS_PROD,
     path: '/',
@@ -93,17 +69,11 @@ export const adminLogout = catchAsync(async (req: Request, res: Response, _next:
   const raw = req.cookies?.[ADMIN_SESSION_COOKIE];
   if (raw) await authService.logout(raw);
 
-  // Attributes must match the ones the cookie was set with or the clear is ignored.
   res.clearCookie(ADMIN_SESSION_COOKIE, sessionCookieOptions(req));
 
   res.status(200).json({ success: true, data: null, message: 'Signed out.' });
 });
 
-/**
- * Answers before doing any work. Both the body and the response time would
- * otherwise reveal whether an address belongs to an admin — sending mail takes
- * long enough to measure.
- */
 export const forgotPassword = catchAsync(async (req: Request, res: Response, _next: NextFunction) => {
   const input = req.body as AuthForgotPasswordInput;
 

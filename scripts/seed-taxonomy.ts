@@ -1,31 +1,3 @@
-/**
- * Seeds the fixed, admin-managed category taxonomy: two levels deep, with the
- * filterable attributes that make browse and search work.
- *
- *   npm run seed:taxonomy                          # dry run
- *   npm run seed:taxonomy -- --apply
- *   npm run seed:taxonomy -- --apply --deactivate-unlisted
- *
- * Shape of the data:
- *   - Top level = browse headings. Listings can NOT be filed against them.
- *   - Leaves    = where listings live, and where attributes hang.
- *   - Attributes are the *structured* layer: controlled vocabulary, validated
- *     on publish, and the only thing buyers can filter on. Anything a vendor
- *     wants to add beyond these goes in per-product custom fields.
- *
- * `Condition` is deliberately NOT an attribute anywhere — it is a first-class
- * column on Product (`condition`), so it filters uniformly across every
- * category instead of being redefined 70 times.
- *
- * appliesTo:
- *   PRODUCT — one value for the whole listing (Brand, Year, Bedrooms)
- *   VARIANT — varies per variant row (Size, Colour)
- *
- * Additive and idempotent: categories upsert by slug, attributes by
- * (category, name). Nothing is ever deleted — `--deactivate-unlisted` sets
- * `isActive: false` on categories outside this list, because products still
- * point at them and deleting would orphan live data.
- */
 import 'dotenv/config';
 import dns from 'node:dns';
 import prisma from '../src/configs/prismaConfig';
@@ -46,8 +18,6 @@ type Attr = {
 
 type Leaf = { name: string; slug: string; attributes?: Attr[] };
 type Top = { name: string; slug: string; icon?: string; children: Leaf[] };
-
-// ── Reusable attribute sets ──
 
 const CLOTHING_SIZES = ['XS', 'S', 'M', 'L', 'XL', 'XXL', '3XL', '4XL'];
 const COLOURS = [
@@ -92,7 +62,6 @@ const CAR_MAKES = [
   'Audi', 'Innoson', 'Other',
 ];
 
-/** Nigerian land/property title documents — the first thing a buyer asks about. */
 const TITLE_DOCS = [
   'Certificate of Occupancy',
   "Governor's Consent",
@@ -112,8 +81,6 @@ const SERVICE_ATTRS: Attr[] = [
   { name: 'Service Type', options: ['On-site', 'Remote', 'Both'], isRequired: true, appliesTo: 'PRODUCT' },
   { name: 'Experience', type: 'TEXT', appliesTo: 'PRODUCT', isFilterable: false },
 ];
-
-// ── The taxonomy ──
 
 const TAXONOMY: Top[] = [
   {
@@ -871,7 +838,6 @@ async function main() {
             options: attr.options ?? [],
             isRequired: attr.isRequired ?? false,
             appliesTo: attr.appliesTo ?? 'PRODUCT',
-            // Only a controlled vocabulary makes a usable facet.
             isFilterable: attr.isFilterable ?? isSelect,
             sortOrder: attrIndex * 10,
           },
@@ -893,7 +859,6 @@ async function main() {
     `\n${apply ? 'Saved' : 'Would save'} ${createdCats} new + ${updatedCats} existing categories, ${createdAttrs} attributes.`,
   );
 
-  // Categories outside the taxonomy. Never deleted — products point at them.
   const unlisted = await prisma.category.findMany({
     where: { slug: { notIn: [...keptSlugs] } },
     select: { id: true, name: true, slug: true, isActive: true, _count: { select: { products: true } } },
@@ -915,8 +880,6 @@ async function main() {
     }
   }
 
-  // Anything filed against a top-level category cannot be published under the
-  // leaf-only rule, so report it rather than let it fail at publish time.
   const parentSlugs = TAXONOMY.map((t) => t.slug);
   const misfiled = await prisma.product.count({
     where: { category: { is: { slug: { in: parentSlugs } } } },

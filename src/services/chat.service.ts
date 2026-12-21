@@ -1,18 +1,3 @@
-/**
- * Buyer–vendor chat.
- *
- * This is the platform's core interaction now that nothing is transacted
- * on-site, and three other features are built on top of it:
- *
- *   - inquiry counts   → the renewal argument ("40 messages this month")
- *   - response rate    → the trust signal shown to buyers
- *   - a replied thread → what verifies a review
- *
- * Direction is deliberately one-way at the start: buyers open threads from a
- * listing, vendors reply. A vendor who could open threads at will would have a
- * broadcast channel to every registered user, which is a spam vector with no
- * legitimate use — they have nothing to ask a buyer who has not asked first.
- */
 import createError from 'http-errors';
 import prisma from '../configs/prismaConfig';
 import { globalLog as logger } from '../configs/loggerConfig';
@@ -22,23 +7,8 @@ import { Prisma, type SenderRole } from '../../generated/prisma';
 
 const VISIBLE_STORE_STATUSES: Prisma.EnumStoreStatusFilter = { in: ['ACTIVE', 'GRACE'] };
 
-/**
- * What to do when a message contains contact details.
- *
- *   flag   — record it and deliver as-is (default)
- *   redact — replace the details with a notice
- *   block  — reject the message
- *
- * Default is `flag` because it changes nothing for users while making the
- * behaviour measurable. Vendors moving buyers straight to WhatsApp costs the
- * platform its response-rate signal, its review anchor and its evidence of
- * what the subscription fee bought — but that is a policy call, and it should be made on
- * data rather than guessed at.
- */
 const CONTACT_POLICY = (process.env.CHAT_CONTACT_POLICY || 'flag') as 'flag' | 'redact' | 'block';
 
-// Nigerian mobile numbers appear as 08012345678, +2348012345678, 234 801 …,
-// and are often spaced or dotted to evade naive matching.
 const PHONE_RE = /(?:\+?234|0)[\s.-]?[789][01]\d(?:[\s.-]?\d){7}/;
 const EMAIL_RE = /[\w.+-]+\s?@\s?[\w-]+\s?\.\s?[a-z]{2,}/i;
 const HANDLE_RE = /\b(?:wa\.me|whatsapp|telegram|t\.me|instagram|ig)\b[\s:@]*[\w.+/-]{3,}/i;
@@ -71,10 +41,6 @@ function applyContactPolicy(body: string): { body: string; hasContactInfo: boole
 
 export type Participant = { role: SenderRole; storeId: string; buyerId: string };
 
-/**
- * Resolves the caller's side of a thread. Returns 404 rather than 403 for
- * non-participants: whether a given conversation exists is not their business.
- */
 async function participantOf(conversationId: string, userId: string) {
   const conversation = await prisma.conversation.findUnique({
     where: { id: conversationId },
@@ -90,14 +56,6 @@ async function participantOf(conversationId: string, userId: string) {
   return { conversation, role };
 }
 
-/**
- * Opens (or continues) a thread about a listing.
- *
- * Only publicly visible listings can be messaged: if a store has not paid, its
- * listings are not browsable, so there is nothing for a buyer to have found.
- * A repeat question continues the existing thread rather than starting a second
- * one, which keeps the vendor's inbox one-row-per-buyer-per-listing.
- */
 export async function startConversation(
   buyerId: string,
   input: { listingId: string; message: string },
@@ -145,8 +103,6 @@ export async function startConversation(
     include: { messages: { orderBy: { createdAt: 'asc' } } },
   });
 
-  // Counted once per thread, not per message — this is the number a vendor
-  // judges the subscription by, and inflating it with chatter makes it a lie.
   await prisma.$transaction([
     prisma.product.update({ where: { id: listing.id }, data: { inquiryCount: { increment: 1 } } }),
     prisma.store.update({ where: { id: listing.storeId }, data: { inquiryCount: { increment: 1 } } }),
@@ -178,8 +134,6 @@ export async function sendMessage(userId: string, conversationId: string, rawBod
     where: { id: conversationId },
     data: {
       lastMessageAt: now,
-      // Re-opening by replying to an archived thread is the natural reading of
-      // sending a message into it.
       ...(conversation.status === 'ARCHIVED' ? { status: 'OPEN' as const } : {}),
       ...(isFirstVendorReply ? { vendorFirstReplyAt: now } : {}),
       ...(role === 'BUYER'
@@ -195,19 +149,12 @@ export async function sendMessage(userId: string, conversationId: string, rawBod
   return message;
 }
 
-/**
- * Marks the other side's messages read and clears the caller's unread badge.
- * Only the counterpart's messages get `readAt` — stamping your own would make
- * "read by the vendor" meaningless.
- */
 export async function markRead(userId: string, conversationId: string) {
   const { role } = await participantOf(conversationId, userId);
   const counterpart: SenderRole = role === 'BUYER' ? 'VENDOR' : 'BUYER';
 
   const [updated] = await prisma.$transaction([
     prisma.message.updateMany({
-      // An unread message has no `readAt` key at all, and MongoDB does not
-      // treat a missing field as null — matching only `null` marks nothing.
       where: {
         conversationId,
         senderRole: counterpart,
@@ -237,16 +184,6 @@ const THREAD_INCLUDE = {
   store: { select: { id: true, name: true, slug: true, logo: true, verificationTier: true } },
 } as const;
 
-/**
- * Buyer display names for a page of threads, one query. Conversation.buyerId
- * is a bare Clerk user id — there is no Prisma relation to include — so the
- * profile is joined by hand here.
- *
- * First name + last initial, not the full name: the buyer has only sent a
- * message at this point, and the vendor gets the full identity the moment the
- * buyer chooses to move to phone/WhatsApp — that escalation is the buyer's
- * call, not a side effect of saying hello.
- */
 async function buyerNamesByUserId(buyerIds: string[]): Promise<Map<string, string>> {
   const unique = [...new Set(buyerIds)];
   if (unique.length === 0) return new Map();
@@ -264,11 +201,6 @@ async function buyerNamesByUserId(buyerIds: string[]): Promise<Map<string, strin
   );
 }
 
-/**
- * Sign the R2-backed media on a thread (listing photos, store logo) before it
- * leaves the server. Stored values are keys or expired presigned URLs; only a
- * fresh signature renders.
- */
 async function signThreadMedia<
   T extends {
     listing?: { images?: unknown } | null;
@@ -285,11 +217,6 @@ async function signThreadMedia<
   return out;
 }
 
-/**
- * The caller's threads. A user can be both a buyer and a vendor, so the side
- * is explicit rather than inferred — an inbox that silently mixes "messages I
- * sent about things I want" with "customers asking about my stock" is unusable.
- */
 export async function listConversations(
   userId: string,
   opts: { side: 'buying' | 'selling'; page: number; limit: number; status?: 'OPEN' | 'ARCHIVED' },
@@ -297,8 +224,6 @@ export async function listConversations(
   let where: Prisma.ConversationWhereInput;
 
   if (opts.side === 'selling') {
-    // All stores this user runs — their personal store plus any mall
-    // substores. A mall owner's selling inbox spans every counter they staff.
     const stores = await prisma.store.findMany({ where: { ownerId: userId }, select: { id: true } });
     if (stores.length === 0) throw createError(403, 'You do not have a store');
     where = { storeId: { in: stores.map((s) => s.id) } };
@@ -326,8 +251,6 @@ export async function listConversations(
     }),
   ]);
 
-  // Only the selling side needs the counterpart resolved — a buyer's threads
-  // are already labelled by the store they wrote to.
   const buyerNames =
     opts.side === 'selling'
       ? await buyerNamesByUserId(conversations.map((c) => c.buyerId))
@@ -371,32 +294,16 @@ export async function getConversation(
     },
   });
 
-  // Resolved for vendors; harmless for the buyer (it is their own name, and
-  // the UI ignores it on that side).
   const names = await buyerNamesByUserId([conversation!.buyerId]);
 
   return {
     ...(await signThreadMedia(conversation!)),
     buyer: { id: conversation!.buyerId, name: names.get(conversation!.buyerId) ?? 'Buyer' },
-    // Oldest-first for display; newest-first was only for pagination.
     messages: [...conversation!.messages].reverse(),
     myRole: role,
   };
 }
 
-/**
- * Recomputes the store's response-rate and average reply time from its threads.
- *
- * Recomputed from scratch on each first reply rather than kept as a running
- * average: it is a small query, and an incrementally-maintained average drifts
- * silently once anything is deleted or backfilled. Threads the vendor has not
- * yet replied to count against the rate — that is the honest reading of "how
- * likely is this seller to answer me".
- *
- * The reply time is the median first reply, not the mean: "usually replies
- * in" is the typical case, and with a mean one reply sent a month late made
- * a seller who answers within the hour read as "~33 days".
- */
 export async function recomputeStoreResponseMetrics(storeId: string) {
   const threads = await prisma.conversation.findMany({
     where: { storeId },
@@ -430,11 +337,6 @@ export async function recomputeStoreResponseMetrics(storeId: string) {
   return { responseRate, avgResponseMins };
 }
 
-/**
- * Whether this buyer has a thread with the store that the vendor actually
- * replied to. This is the review anchor: with no purchases to verify against,
- * a two-way conversation is the closest evidence that real contact happened.
- */
 export async function hasRepliedConversation(storeId: string, buyerId: string): Promise<boolean> {
   const thread = await prisma.conversation.findFirst({
     where: { storeId, buyerId, vendorFirstReplyAt: { not: null } },
@@ -443,7 +345,6 @@ export async function hasRepliedConversation(storeId: string, buyerId: string): 
   return thread !== null;
 }
 
-/** Total unread across both sides — for a single header badge. */
 export async function getUnreadSummary(userId: string) {
   const stores = await prisma.store.findMany({ where: { ownerId: userId }, select: { id: true } });
 

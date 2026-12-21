@@ -2,8 +2,6 @@ import { describe, it, expect, beforeAll, afterEach, beforeEach, vi } from 'vite
 import prisma from '../../configs/prismaConfig';
 import { createTestUser } from '../helpers';
 
-// The wallet is a separate service; these tests exercise the mall state
-// machine and cascade around it, not the HTTP call.
 const chargeWalletUsd = vi.hoisted(() => vi.fn());
 vi.mock('../../services/payment/providers/wallet.provider', () => ({ chargeWalletUsd }));
 
@@ -92,8 +90,6 @@ describe('malls', () => {
       },
       update: { kind: 'MALL', substoreLimit: 2, isActive: true },
     });
-    // The personal-store cases lean on the store test plan; make sure it
-    // exists even when this file runs alone.
     await prisma.subscriptionPlan.upsert({
       where: { code: 'test-standard' },
       create: {
@@ -164,10 +160,8 @@ describe('malls', () => {
   it('activates the mall AND pre-payment substores on the first charge', async () => {
     const { ownerId, mall } = await makeMall('activate');
 
-    // Created while the mall is unpaid → hidden pending billing.
     const sub = await mallService.createSubstore(ownerId, { name: 'Activate Sub' });
     expect(sub.status).toBe('EXPIRED');
-    // Location defaults to the mall's.
     expect(sub.state).toBe('Lagos');
 
     walletSucceeds();
@@ -202,7 +196,6 @@ describe('malls', () => {
     walletSucceeds();
     await mallSubscriptionService.chargeMallSubscription(mall.id);
 
-    // Push the paid period into the past so a renewal is due.
     await prisma.mallSubscription.update({
       where: { mallId: mall.id },
       data: { currentPeriodEnd: new Date(Date.now() - 1000) },
@@ -215,7 +208,6 @@ describe('malls', () => {
     expect((await prisma.mall.findUnique({ where: { id: mall.id } }))?.status).toBe('GRACE');
     expect((await prisma.store.findUnique({ where: { id: sub.id } }))?.status).toBe('GRACE');
 
-    // Close the grace window and sweep — everything hides together.
     await prisma.mallSubscription.update({
       where: { mallId: mall.id },
       data: { graceEndsAt: new Date(Date.now() - 1000), autoRenew: false },
@@ -226,7 +218,6 @@ describe('malls', () => {
     expect((await prisma.store.findUnique({ where: { id: sub.id } }))?.status).toBe('EXPIRED');
     expect(await mallService.getPublicMallBySlug(mall.slug)).toBeNull();
 
-    // Paying again brings the mall and its substores back.
     walletSucceeds();
     const recovered = await mallSubscriptionService.chargeMallSubscription(mall.id);
     expect(recovered.charged).toBe(true);
@@ -240,7 +231,6 @@ describe('malls', () => {
     walletSucceeds();
     await mallSubscriptionService.chargeMallSubscription(mall.id);
 
-    // Admin takes the mall down; a due renewal must not undo that.
     await prisma.mall.update({ where: { id: mall.id }, data: { status: 'SUSPENDED' } });
     await expect(
       mallSubscriptionService.chargeMallSubscription(mall.id, { allowPrepay: true }),
@@ -257,11 +247,9 @@ describe('malls', () => {
     await mallSubscriptionService.chargeMallSubscription(mall.id);
     await mallSubscriptionService.cancelMallSubscription(mall.id);
 
-    // Still inside the paid period: the sweep leaves everything visible.
     await mallSubscriptionService.runMallRenewalSweep();
     expect((await prisma.mall.findUnique({ where: { id: mall.id } }))?.status).toBe('ACTIVE');
 
-    // Period over: cancellation now takes effect.
     await prisma.mallSubscription.update({
       where: { mallId: mall.id },
       data: { currentPeriodEnd: new Date(Date.now() - 1000) },
@@ -270,7 +258,6 @@ describe('malls', () => {
     expect((await prisma.mall.findUnique({ where: { id: mall.id } }))?.status).toBe('EXPIRED');
     expect((await prisma.store.findUnique({ where: { id: sub.id } }))?.status).toBe('EXPIRED');
 
-    // Charging a CANCELLED subscription is the resubscribe path.
     const outcome = await mallSubscriptionService.chargeMallSubscription(mall.id);
     expect(outcome.charged).toBe(true);
     const after = await prisma.mallSubscription.findUnique({ where: { mallId: mall.id } });
@@ -288,12 +275,11 @@ describe('malls', () => {
     await makeListing(sub.id, 'Rearchive Listing');
 
     await mallService.archiveSubstore(ownerId, sub.id);
-    // A repeat archive must not decrement the slot counter again.
     await expect(mallService.archiveSubstore(ownerId, sub.id)).rejects.toMatchObject({ status: 409 });
     expect((await prisma.mall.findUnique({ where: { id: mall.id } }))?.substoreCount).toBe(0);
 
     const restored = await mallService.restoreSubstore(ownerId, sub.id);
-    expect(restored.status).toBe('ACTIVE'); // mall is paid up
+    expect(restored.status).toBe('ACTIVE');
     expect((await prisma.mall.findUnique({ where: { id: mall.id } }))?.substoreCount).toBe(1);
     await expect(mallService.restoreSubstore(ownerId, sub.id)).rejects.toMatchObject({ status: 409 });
   });
@@ -305,13 +291,11 @@ describe('malls', () => {
     walletSucceeds();
     await mallSubscriptionService.chargeMallSubscription(mall.id);
 
-    // Give it history so archive hides instead of deletes.
     await makeListing(sub.id, 'Archive Listing');
     const result = await mallService.archiveSubstore(ownerId, sub.id);
     expect(result.deleted).toBe(false);
     expect((await prisma.store.findUnique({ where: { id: sub.id } }))?.status).toBe('DRAFT');
 
-    // A renewal (prepay) must not flip it back.
     await mallSubscriptionService.chargeMallSubscription(mall.id, { allowPrepay: true });
     expect((await prisma.store.findUnique({ where: { id: sub.id } }))?.status).toBe('DRAFT');
   });
@@ -320,10 +304,6 @@ describe('malls', () => {
     const { ownerId, mall } = await makeMall('reconcile');
     const sub = await mallService.createSubstore(ownerId, { name: 'Stranded Sub' });
 
-    // The stranded state: a visible mall over a substore stamped EXPIRED.
-    // Set both directly rather than billing for it — the point is precisely
-    // that NO billing transition is coming to correct this. In production the
-    // paywall flag produced it; the invariant being tested is the same.
     await prisma.mall.update({ where: { id: mall.id }, data: { status: 'ACTIVE' } });
     await prisma.store.update({ where: { id: sub.id }, data: { status: 'EXPIRED' } });
     expect((await mallService.getPublicMallBySlug(mall.slug))?.substores).toHaveLength(0);
@@ -355,7 +335,6 @@ describe('malls', () => {
     const published = await makeListing(sub.id, 'Feat Published');
     const draft = await makeListing(sub.id, 'Feat Draft', 'DRAFT');
 
-    // A listing from someone else's store entirely.
     const stranger = `${PREFIX}stranger`;
     await createTestUser({ userId: stranger });
     const strangerStore = await storeService.createStore(stranger, {
@@ -370,12 +349,11 @@ describe('malls', () => {
     await expect(mallService.setFeaturedListings(ownerId, [foreign.id])).rejects.toMatchObject({ status: 400 });
     await expect(
       mallService.setFeaturedListings(ownerId, Array.from({ length: 13 }, () => published.id)),
-    ).resolves.toBeTruthy(); // 13 duplicates dedupe to 1 — allowed
+    ).resolves.toBeTruthy();
 
     const updated = await mallService.setFeaturedListings(ownerId, [published.id]);
     expect(updated.featuredListingIds).toEqual([published.id]);
 
-    // The public page re-filters: unpublishing drops it from the rail.
     walletSucceeds();
     await mallSubscriptionService.chargeMallSubscription(mall.id);
     await prisma.product.update({ where: { id: published.id }, data: { status: 'HIDDEN' } });

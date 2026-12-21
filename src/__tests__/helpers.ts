@@ -1,9 +1,5 @@
 import prisma from '../configs/prismaConfig';
 
-/**
- * Create a test UserProfile in the database.
- * Returns the created profile.
- */
 export async function createTestUser(overrides: {
   userId?: string;
   email?: string;

@@ -9,10 +9,6 @@ const featuredQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(12).default(4),
 });
 
-/**
- * GET /api/v1/categories/id/:id/attributes
- * Listing-standard attributes for a category (drives the vendor form).
- */
 export const getCategoryAttributesHandler = catchAsync(
   async (req: Request, res: Response, _next: NextFunction) => {
     const attributes = await getCategoryAttributes(req.params.id as string);
@@ -24,10 +20,6 @@ export const getCategoryAttributesHandler = catchAsync(
   },
 );
 
-/**
- * GET /api/v1/categories
- * All active categories (flat list with product count).
- */
 export const getCategories = catchAsync(async (req: Request, res: Response, _next: NextFunction) => {
   const categories = await categoryService.getAllCategories();
 
@@ -37,10 +29,6 @@ export const getCategories = catchAsync(async (req: Request, res: Response, _nex
   });
 });
 
-/**
- * GET /api/v1/categories/featured
- * Categories for homepage display (with product count).
- */
 export const getFeaturedCategories = catchAsync(async (req: Request, res: Response, _next: NextFunction) => {
   const { limit } = featuredQuerySchema.parse(req.query);
   const categories = await categoryService.getFeaturedCategories(limit);
@@ -51,10 +39,6 @@ export const getFeaturedCategories = catchAsync(async (req: Request, res: Respon
   });
 });
 
-/**
- * GET /api/v1/categories/id/:id
- * Single category by ID.
- */
 export const getCategoryById = catchAsync(async (req: Request, res: Response, next: NextFunction) => {
   const id = req.params.id as string;
   const category = await categoryService.getCategoryById(id);

@@ -20,13 +20,9 @@ import {
 
 const router = Router();
 
-// ─── Public ─────────────────────────────────────────────────────
-// Plans are public so pricing can be shown before signup.
 router.get('/plans', mallController.listPlans);
 router.get('/', mallController.listPublic);
 
-// ─── Owner ──────────────────────────────────────────────────────
-// Only requireAuth: creating a mall is how a user becomes a mall owner.
 router.post('/', requireAuth, validate(createMallSchema), mallController.create);
 router.get('/me', requireAuth, mallController.getMine);
 router.patch('/me', requireAuth, validate(updateMallSchema), mallController.updateMine);
@@ -36,10 +32,6 @@ router.post('/me/subscription/charge', requireAuth, mallController.chargeMySubsc
 router.post('/me/subscription/cancel', requireAuth, mallController.cancelMySubscription);
 router.post('/me/subscription/resume', requireAuth, mallController.resumeMySubscription);
 
-// Branding upload for the mall itself. The substore equivalent rides on the
-// substore's listing router below; the mall has no listings of its own, so it
-// needs its own mount. requireMall, not just requireAuth: there is nothing to
-// brand until the mall exists.
 router.post(
   '/me/upload/images',
   requireAuth,
@@ -58,8 +50,6 @@ router.put(
   mallController.setFeatured,
 );
 
-// ─── Substores (owner) ──────────────────────────────────────────
-// Aggregate catalogue view — declared before the :substoreId routes.
 router.get('/me/listings', requireAuth, requireMall, mallController.listMallListings);
 router.get('/me/substores', requireAuth, requireMall, mallController.listSubstores);
 router.post(
@@ -85,10 +75,6 @@ router.post(
   mallController.restoreSubstore,
 );
 
-// ─── Substore listings (owner) ──────────────────────────────────
-// requireSubstore resolves :substoreId and sets req.store, so the existing
-// listing controllers manage substore catalogues without knowing malls exist.
-// mergeParams carries :substoreId into the sub-router.
 const listings = Router({ mergeParams: true });
 listings.use(requireAuth, requireMall, requireSubstore);
 
@@ -106,7 +92,6 @@ listings.post('/:id/unpublish', listingController.unpublish);
 
 router.use('/me/substores/:substoreId/listings', listings);
 
-// Declared last so it cannot shadow /plans or /me.
 router.get('/:slug', mallController.getBySlug);
 
 export default router;

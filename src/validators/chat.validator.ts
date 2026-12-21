@@ -22,7 +22,6 @@ export const sendMessageSchema = z.object({
 export type SendMessageInput = z.infer<typeof sendMessageSchema>;
 
 export const conversationQuerySchema = z.object({
-  // A user can be both a buyer and a vendor, so the inbox side is explicit.
   side: z.enum(['buying', 'selling']).default('buying'),
   status: z.enum(['OPEN', 'ARCHIVED']).optional(),
   page: z.coerce.number().int().min(1).default(1),

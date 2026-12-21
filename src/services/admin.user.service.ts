@@ -28,14 +28,8 @@ export async function assertCanManageAdmins(adminUserId: string) {
   }
 }
 
-/**
- * Where an admin stands with their password. A promoted admin cannot sign in
- * until they follow their emailed link, so the console needs to tell a working
- * account apart from a stalled invite.
- */
 export type AdminInviteStatus = 'ACTIVE' | 'AWAITING_SETUP' | 'INVITE_EXPIRED';
 
-/** The shape every user-shaped admin response returns. */
 const USER_SELECT = {
   id: true,
   userId: true,
@@ -58,11 +52,6 @@ type UserRow = {
   passwordHash: string | null;
 };
 
-/**
- * Builds the response one field at a time rather than spreading the row.
- * `passwordHash` is selected only to derive the status, and a spread would put
- * a bcrypt hash straight into an API response.
- */
 type VendorStore = { name: string; status: string };
 
 function toAdminUserDto(user: UserRow, inviteExpiresAt: Date | null, store: VendorStore | null = null) {
@@ -84,20 +73,13 @@ function toAdminUserDto(user: UserRow, inviteExpiresAt: Date | null, store: Vend
     role: user.role,
     createdAt: user.createdAt,
     adminStatus,
-    // Owning a personal store is what makes someone a vendor; there is no
-    // role or flag for it. Substores belong to malls and do not count.
     isVendor: store !== null,
     storeName: store?.name ?? null,
     vendorStatus: store?.status ?? null,
-    // Only meaningful while a setup link is outstanding.
     inviteExpiresAt: adminStatus === 'AWAITING_SETUP' ? inviteExpiresAt : null,
   };
 }
 
-/**
- * Personal stores by owner, for the users on this page. A user has at most
- * one (createStore enforces it), so a map by owner is enough.
- */
 async function vendorStores(users: UserRow[]): Promise<Map<string, VendorStore>> {
   if (users.length === 0) return new Map();
   const stores = await prisma.store.findMany({
@@ -107,7 +89,6 @@ async function vendorStores(users: UserRow[]): Promise<Map<string, VendorStore>>
   return new Map(stores.map((s) => [s.ownerId, { name: s.name, status: s.status }]));
 }
 
-/** The live setup link per user, for the admins on this page who lack a password. */
 async function pendingInvites(users: UserRow[]): Promise<Map<string, Date>> {
   const waiting = users.filter((u) => u.role === 'ADMIN' && !u.passwordHash).map((u) => u.userId);
   if (waiting.length === 0) return new Map();
@@ -133,8 +114,6 @@ export async function listUsers(query: AdminUserListInput) {
   const where: Record<string, unknown> = {};
   if (query.role) where.role = query.role;
   if (query.vendor !== undefined) {
-    // Store.ownerId is a plain string, not a relation, so Prisma cannot filter
-    // users by it in one query. Collect the owners first.
     const owners = await prisma.store.findMany({
       where: { kind: 'PERSONAL' },
       select: { ownerId: true },
@@ -208,17 +187,11 @@ export async function updateUserRole(
   const promoted = target.role !== 'ADMIN' && input.role === 'ADMIN';
   const demoted = target.role === 'ADMIN' && input.role !== 'ADMIN';
 
-  // A new admin has no password yet, so mail them a link to choose one. Someone
-  // being re-promoted keeps the password they already set — no email needed.
   if (promoted && !target.passwordHash) {
     try {
       const expiresAt = await issueSetupToken(target.userId, target.email, target.firstName);
-      // Returning the resolved status means the row updates in place to
-      // "awaiting setup" without the console having to refetch the page.
       return { ...toAdminUserDto(updated, expiresAt), setupEmailSent: true };
     } catch (err) {
-      // The promotion itself stands; the console reports the failed invite so
-      // an admin can retry, and the new admin can request a link themselves.
       globalLog.error('Failed to send admin setup email', {
         userId: target.userId,
         message: (err as Error)?.message,
@@ -232,11 +205,6 @@ export async function updateUserRole(
   return toAdminUserDto(updated, null);
 }
 
-/**
- * Sends a fresh setup link to an admin who has not chosen a password yet, for
- * when the first email was lost or its 24 hours ran out. Without this the only
- * remedy is to demote and re-promote.
- */
 export async function resendSetupLink(adminUserId: string, profileId: string) {
   await assertCanManageAdmins(adminUserId);
 
@@ -248,8 +216,6 @@ export async function resendSetupLink(adminUserId: string, profileId: string) {
   if (!target) throw createError(404, 'User not found');
   if (target.role !== 'ADMIN') throw createError(400, 'This user is not an admin');
 
-  // Refuse rather than quietly issuing a link that could take over a working
-  // account. An admin who forgot their password uses the reset flow instead.
   if (target.passwordHash) throw createError(400, 'This admin has already set a password');
 
   try {
@@ -260,8 +226,6 @@ export async function resendSetupLink(adminUserId: string, profileId: string) {
       userId: target.userId,
       message: (err as Error)?.message,
     });
-    // Confirming the send is the whole point of the action, so a mail failure
-    // is reported rather than returning a success the admin cannot trust.
     throw createError(502, 'Could not send the setup email. Please try again.');
   }
 }

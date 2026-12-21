@@ -98,8 +98,6 @@ describe('marketplace reviews', () => {
 
     await chat.startConversation(buyer, { listingId: listing.id, message: 'Is this available?' });
 
-    // Requiring a reply would hand vendors a suppression switch: ignore anyone
-    // who sounds unhappy and they could never review you.
     const eligibility = await reviews.checkEligibility(buyer, listing.id);
     expect(eligibility).toMatchObject({ canReview: true, wouldBeVerified: false });
 
@@ -154,7 +152,6 @@ describe('marketplace reviews', () => {
     const a = await prisma.product.findUnique({ where: { id: listingA.id } });
     expect(a).toMatchObject({ avgRating: 5, reviewCount: 1 });
 
-    // The store averages across all its listings.
     const s = await prisma.store.findUnique({ where: { id: store.id } });
     expect(s).toMatchObject({ avgRating: 4, reviewCount: 2 });
   });
@@ -166,8 +163,6 @@ describe('marketplace reviews', () => {
     await chat.startConversation(buyer, { listingId: listing.id, message: 'Question here' });
     await reviews.createReview(buyer, listing.id, { rating: 1, comment: 'Item never arrived as promised.' });
 
-    // A vendor must not be able to bury a bad review by deleting the listing,
-    // so storeId is stored on the review independently.
     const stored = await prisma.review.findFirst({ where: { storeId: store.id } });
     expect(stored?.storeId).toBe(store.id);
   });
@@ -199,7 +194,6 @@ describe('marketplace reviews', () => {
 
     const updated = await reviews.updateReview(buyer, review.id, { comment: 'Completely different complaint now.' });
 
-    // Leaving the reply attached would misrepresent what the vendor answered.
     expect(updated.vendorReply).toBeNull();
     expect(updated.vendorRepliedAt).toBeNull();
   });
@@ -232,7 +226,6 @@ describe('marketplace reviews', () => {
     expect(listed.total).toBe(0);
     expect((await prisma.store.findUnique({ where: { id: store.id } }))?.reviewCount).toBe(0);
 
-    // Flagged reviews stay visible while an admin looks at them.
     await reviews.setReviewStatus(review.id, 'FLAGGED');
     const afterFlag = await reviews.listProductReviews(listing.id, { page: 1, limit: 20 });
     expect(afterFlag.total).toBe(1);
@@ -270,7 +263,6 @@ describe('marketplace reviews', () => {
     const page = await reviews.listStoreReviews(store.id, { page: 1, limit: 20 });
 
     expect(page.summary.averageRating).toBe(5);
-    // With nothing transacted on-platform, attentiveness matters as much as score.
     expect(page.summary.responseRate).toBe(1);
     expect(page.summary.avgResponseMins).toBe(0);
     expect(page.reviews[0].product?.id).toBe(listing.id);

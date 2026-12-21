@@ -1,50 +1,3 @@
-/**
- * Staged teardown for the ecommerce -> advertising-marketplace rebrand.
- *
- * The shop currently models on-platform selling (carts, orders, payments,
- * vendor payouts). The new model is a paid listings directory: vendors pay a
- * subscription to stay visible, buyers contact them off-platform. This script
- * removes the on-platform-selling data in dependency order, one phase at a
- * time, so each step can be reviewed before the next.
- *
- *   npm run teardown -- export                      # 1. back everything up
- *   npm run teardown -- checkout                    # 2. dry-run a phase
- *   npm run teardown -- checkout --apply            # 3. actually delete
- *
- * Every phase is DRY-RUN by default and idempotent — re-running a completed
- * phase deletes nothing. `--apply` is the only thing that writes.
- *
- * PHASES (run in this order — later phases assume earlier ones ran):
- *   export     Dump all 24 collections to backups/<timestamp>/ as EJSON.
- *              Not destructive. Required before `orders` and `financial`.
- *   checkout   Cart, CartItem, Wishlist, WishlistItem, DigitalAsset,
- *              DownloadRecord, Review — transient checkout-flow artifacts
- *              with no meaning in a listings marketplace.
- *   orders     Order, OrderItem, OrderStatusHistory, Payment, LedgerEntry —
- *              real financial history. Refuses to run without a backup.
- *   financial  VendorBalance, VendorWithdrawalAccount, VendorWithdrawalRequest.
- *              These represent money OWED TO VENDORS. Refuses to run without
- *              both a backup and --balances-settled.
- *   delivery   DeliveryPartner, ShippingMethod — nothing ships any more.
- *   catalog    Product, ProductVariant, Category, CategoryAttribute.
- *              Destructive and hard to rebuild: 213 listings vendors uploaded
- *              themselves. Prefer migrating these (see the schema diff doc)
- *              unless you have decided to start the catalog from zero.
- *   stores     Clears the vendor fields on UserProfile (isVendor,
- *              vendorStatus, storeName, storeSlug, storeDescription,
- *              vendorSince). Does NOT delete profiles — identity lives in the
- *              `user-account` database, which other WorldStreet apps share.
- *
- * NEVER touched by any phase: UserProfile documents themselves, Address,
- * PlatformConfig, Task.
- *
- * Safety rails:
- *   - dry-run unless --apply
- *   - refuses to run against a database other than `goldstreetshop` unless
- *     --db=<name> names it explicitly
- *   - `orders` and `financial` refuse to delete anything that isn't already
- *     present in a backup directory
- */
 import 'dotenv/config';
 import dns from 'node:dns';
 import fs from 'node:fs';
@@ -57,15 +10,6 @@ dns.setServers(['1.1.1.1', '8.8.8.8']);
 const DEFAULT_DB = 'goldstreetshop';
 const BACKUP_ROOT = path.resolve(__dirname, '..', 'backups');
 
-/**
- * Collections the schema is known to define, used only to warn about drift.
- *
- * `export` does NOT iterate this list — it reads the database's own collection
- * list, because a hardcoded array silently stops being a full backup the moment
- * a model is added. This one had gone stale exactly that way: it predated
- * Store, Subscription, Conversation and the rest, so a "full export" was
- * omitting every pivot model.
- */
 const KNOWN_COLLECTIONS = [
   'Address', 'Cart', 'CartItem', 'Category', 'CategoryAttribute',
   'Conversation', 'DeliveryPartner', 'DigitalAsset', 'DownloadRecord',
@@ -123,9 +67,6 @@ const PHASES: Phase[] = [
     },
   },
   {
-    // Separate from `listings` because the taxonomy is now seeded and curated —
-    // wiping it would delete 95 categories and 230 attributes that nothing else
-    // can rebuild except re-running seed:taxonomy.
     name: 'catalog',
     description: 'The category taxonomy itself — categories and attributes',
     collections: ['CategoryAttribute', 'Category'],
@@ -155,7 +96,6 @@ function usage(): never {
   process.exit(1);
 }
 
-/** Most recent backups/<timestamp>/ directory, or null if none exists. */
 function latestBackup(): string | null {
   if (!fs.existsSync(BACKUP_ROOT)) return null;
   const dirs = fs.readdirSync(BACKUP_ROOT)
@@ -164,7 +104,6 @@ function latestBackup(): string | null {
   return dirs.length ? path.join(BACKUP_ROOT, dirs[dirs.length - 1]) : null;
 }
 
-/** A collection counts as backed up when a non-empty dump of it exists. */
 function backedUp(backupDir: string | null, collection: string): boolean {
   if (!backupDir) return false;
   const file = path.join(backupDir, `${collection}.json`);
@@ -176,7 +115,6 @@ async function runExport(db: mongoose.mongo.Db) {
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
   const dir = path.join(BACKUP_ROOT, stamp);
 
-  // Read what is actually there rather than what this file thinks is there.
   const present = (await db.listCollections().toArray())
     .map((c) => c.name)
     .filter((n) => !n.startsWith('system.'))
@@ -258,9 +196,6 @@ async function runStores(db: mongoose.mongo.Db) {
   });
   console.log(`\n  Modified ${result.modifiedCount} profiles.`);
 
-  // storeSlug is backed by a PARTIAL unique index (see db-push-helper.ts).
-  // Unsetting the field is compatible with it, but the index is worth keeping
-  // in mind if the new schema renames or re-homes the slug.
   console.log('  NOTE: the partial unique index UserProfile_storeSlug_key still exists.');
   return affected;
 }

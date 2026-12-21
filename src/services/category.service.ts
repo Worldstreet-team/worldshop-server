@@ -7,9 +7,6 @@ import {
   signProductRecords,
 } from '../utils/signUrl';
 
-/**
- * getAllCategories — Flat list of active categories with their product count.
- */
 export async function getAllCategories() {
   const categories = await prisma.category.findMany({
     where: { isActive: true },
@@ -32,17 +29,11 @@ export async function getAllCategories() {
   return signCategoryRecords(mapped);
 }
 
-/**
- * getCategoryById — Single category by ID.
- */
 export async function getCategoryById(id: string) {
   const cat = await prisma.category.findUnique({ where: { id } });
   return cat ? signCategoryRecord(cat) : null;
 }
 
-/**
- * getFeaturedCategories — Active categories with product count (for homepage).
- */
 export async function getFeaturedCategories(limit: number = 4) {
   const categories = await prisma.category.findMany({
     where: { isActive: true },

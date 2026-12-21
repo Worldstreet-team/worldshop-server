@@ -1,10 +1,5 @@
 import { z } from 'zod';
 
-/**
- * Custom fields are the vendor's own spec rows. They are capped not to be
- * mean but because they render as a table on the product page and because
- * unbounded user-supplied keys are a storage and rendering hazard.
- */
 const MAX_CUSTOM_FIELDS = 30;
 
 const customFieldSchema = z.object({
@@ -30,7 +25,6 @@ const customFieldsSchema = z
     });
   });
 
-/** Admin-defined attribute values. Validated properly against the category. */
 const attributesSchema = z.record(z.string().max(60), z.union([z.string().max(200), z.number()]));
 
 const variantSchema = z.object({
@@ -41,8 +35,6 @@ const variantSchema = z.object({
   images: z.array(z.record(z.string(), z.unknown())).max(8).optional(),
 });
 
-/** How far ahead a deal may end. Long enough for a sale, short enough that
- * "deal" still means something to a buyer reading the home page. */
 export const MAX_DEAL_DAYS = 30;
 
 type DealShape = {
@@ -52,11 +44,6 @@ type DealShape = {
   dealEndsAt?: Date | null;
 };
 
-/**
- * Why a listing's deal is invalid, or null when it is fine (or there is no
- * deal). Shared by create, where it runs on the input, and update, where it
- * runs on the input merged over the stored listing.
- */
 export function dealProblem(v: DealShape, now = new Date()): { path: string; message: string } | null {
   const hasWas = v.compareAtPrice != null;
   const hasEnd = v.dealEndsAt != null;
@@ -103,7 +90,6 @@ export const createListingSchema = z.object({
   customFields: customFieldsSchema.default([]),
   variants: z.array(variantSchema).max(50).default([]),
 
-  // Defaults to the store's location when omitted.
   country: z.string().trim().regex(/^[A-Za-z]{2}$/).transform((v) => v.toUpperCase()).optional(),
   state: z.string().trim().max(60).optional(),
   city: z.string().trim().max(60).optional(),
@@ -125,7 +111,6 @@ export const createListingSchema = z.object({
 
 export type CreateListingInput = z.infer<typeof createListingSchema>;
 
-/** Same shape, all optional — a vendor edits one field at a time. */
 export const updateListingSchema = z.object({
   name: z.string().trim().min(3).max(120).optional(),
   description: z.string().trim().min(20).max(5000).optional(),
@@ -135,7 +120,6 @@ export const updateListingSchema = z.object({
   basePrice: z.number().nonnegative().nullable().optional(),
   maxPrice: z.number().nonnegative().nullable().optional(),
   isNegotiable: z.boolean().optional(),
-  // null clears the deal; checked against the stored listing in updateListing.
   ...dealFields,
   condition: z.enum(['NEW', 'USED', 'REFURBISHED']).nullable().optional(),
   brand: z.string().trim().max(60).nullable().optional(),

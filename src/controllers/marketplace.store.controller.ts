@@ -12,11 +12,6 @@ function requireUserId(req: Request): string {
   return req.user.id;
 }
 
-/**
- * POST /api/v1/stores
- * Create the authenticated user's store. Starts in DRAFT — not visible to
- * buyers until the subscription is paid.
- */
 export const create = catchAsync(async (req: Request, res: Response, _next: NextFunction) => {
   const store = await storeService.createStore(requireUserId(req), req.body);
 
@@ -27,48 +22,32 @@ export const create = catchAsync(async (req: Request, res: Response, _next: Next
   });
 });
 
-/** GET /api/v1/stores/me */
 export const getMine = catchAsync(async (req: Request, res: Response) => {
   const store = await storeService.getMyStore(requireUserId(req));
   res.status(200).json({ success: true, data: store });
 });
 
-/** PATCH /api/v1/stores/me */
 export const updateMine = catchAsync(async (req: Request, res: Response) => {
   const store = await storeService.updateStore(requireUserId(req), req.body);
   res.status(200).json({ success: true, data: store, message: 'Store updated' });
 });
 
-/** GET /api/v1/stores/plans — public pricing */
 export const listPlans = catchAsync(async (_req: Request, res: Response) => {
   const plans = await subscriptionService.getActivePlans();
   res.status(200).json({ success: true, data: plans });
 });
 
-/**
- * GET /api/v1/stores/me/dashboard
- * Everything the vendor landing page needs in one call: whether the store is
- * visible and until when, plus the evidence the subscription is doing
- * something. Six round-trips for one screen is how dashboards get slow.
- */
 export const dashboard = catchAsync(async (req: Request, res: Response) => {
   const data = await dashboardService.getDashboard(requireUserId(req));
   res.status(200).json({ success: true, data });
 });
 
-/** GET /api/v1/stores/me/subscription */
 export const getMySubscription = catchAsync(async (req: Request, res: Response) => {
   const store = await storeService.getMyStore(requireUserId(req));
   const subscription = await subscriptionService.getSubscriptionForStore(store.id);
   res.status(200).json({ success: true, data: subscription });
 });
 
-/**
- * POST /api/v1/stores/me/subscription/charge
- * Pays the current period — first activation, or a retry after a failed
- * renewal. A declined charge is a 402, not a 500: the request worked, the
- * wallet just did not have the money.
- */
 export const chargeMySubscription = catchAsync(async (req: Request, res: Response) => {
   const store = await storeService.getMyStore(requireUserId(req));
   const outcome = await subscriptionService.chargeSubscription(store.id);
@@ -94,7 +73,6 @@ export const chargeMySubscription = catchAsync(async (req: Request, res: Respons
   });
 });
 
-/** POST /api/v1/stores/me/subscription/cancel */
 export const cancelMySubscription = catchAsync(async (req: Request, res: Response) => {
   const store = await storeService.getMyStore(requireUserId(req));
   const subscription = await subscriptionService.cancelSubscription(store.id);
@@ -106,11 +84,6 @@ export const cancelMySubscription = catchAsync(async (req: Request, res: Respons
   });
 });
 
-/**
- * POST /api/v1/stores/me/subscription/resume
- * Turns auto-renewal back on after a cancellation, while the paid period is
- * still running. Charges nothing now.
- */
 export const resumeMySubscription = catchAsync(async (req: Request, res: Response) => {
   const store = await storeService.getMyStore(requireUserId(req));
   const subscription = await subscriptionService.resumeSubscription(store.id);
@@ -122,7 +95,6 @@ export const resumeMySubscription = catchAsync(async (req: Request, res: Respons
   });
 });
 
-/** GET /api/v1/stores — public directory of paid-up stores */
 export const listPublic = catchAsync(async (req: Request, res: Response) => {
   const query = storeQuerySchema.parse(req.query);
   const { stores, total } = await storeService.listPublicStores(query);
@@ -139,11 +111,6 @@ export const listPublic = catchAsync(async (req: Request, res: Response) => {
   });
 });
 
-/**
- * GET /api/v1/stores/:slug/listings — a store's public catalogue.
- * Resolves the slug through the same visibility rule as the store page, so an
- * unpaid store's catalogue is not reachable by guessing the URL.
- */
 export const publicStoreListings = catchAsync(async (req: Request, res: Response, next: NextFunction) => {
   const store = await storeService.getPublicStoreBySlug(String(req.params.slug));
   if (!store) return next(createError(404, 'Store not found'));
@@ -165,7 +132,6 @@ export const publicStoreListings = catchAsync(async (req: Request, res: Response
   });
 });
 
-/** GET /api/v1/stores/:slug — public store page */
 export const getBySlug = catchAsync(async (req: Request, res: Response, next: NextFunction) => {
   const store = await storeService.getPublicStoreBySlug(String(req.params.slug));
   if (!store) return next(createError(404, 'Store not found'));

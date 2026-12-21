@@ -1,6 +1,5 @@
 import { z } from 'zod';
 
-// ─── Category Query Params ──────────────────────────────────────
 export const categoryQuerySchema = z.object({
   includeProducts: z
     .enum(['true', 'false'])
@@ -10,7 +9,6 @@ export const categoryQuerySchema = z.object({
 
 export type CategoryQueryInput = z.infer<typeof categoryQuerySchema>;
 
-// ─── Category by slug with product pagination ───────────────────
 export const categorySlugQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(12),

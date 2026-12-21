@@ -1,31 +1,7 @@
-/**
- * Reviews for the marketplace model.
- *
- * The old anchor is gone: `isVerified` used to mean "this user has a DELIVERED
- * order for this product", and there are no orders any more. Without some
- * anchor this is an open fake-review surface, and it is the single most common
- * way classifieds platforms lose buyer trust.
- *
- * The anchor is the chat thread, in two tiers:
- *
- *   - to review at all, you must have messaged the store about that listing
- *   - `isVerified` is set only if the vendor actually replied
- *
- * Requiring a *reply* to review at all would be worse than it looks: it hands
- * vendors a suppression switch. Ignore anyone who sounds unhappy and they can
- * never review you. Gating on the buyer's own action instead cannot be gamed
- * from the vendor's side, and the badge still distinguishes a real two-way
- * exchange from a drive-by.
- *
- * Vendors get a public right of reply, which matters more here than in an
- * ecommerce shop: they have no refund or resolution lever, so a response is
- * their only defence against an unfair review.
- */
 import createError from 'http-errors';
 import prisma from '../configs/prismaConfig';
 import type { Prisma } from '../../generated/prisma';
 
-/** Reviews the public is allowed to see. Removed ones vanish; flagged stay up. */
 const PUBLIC_STATUSES: Prisma.EnumReviewStatusFilter = { in: ['PUBLISHED', 'FLAGGED'] };
 
 export type ReviewEligibility = {
@@ -35,11 +11,6 @@ export type ReviewEligibility = {
   conversationId?: string;
 };
 
-/**
- * Whether this user may review this listing, and whether it would carry the
- * verified badge. Exposed so the UI can explain the rule before someone writes
- * a review rather than rejecting it afterwards.
- */
 export async function checkEligibility(userId: string, productId: string): Promise<ReviewEligibility> {
   const listing = await prisma.product.findUnique({
     where: { id: productId },
@@ -71,15 +42,6 @@ export async function checkEligibility(userId: string, productId: string): Promi
   };
 }
 
-/**
- * Recomputes both rollups a review affects: the listing's own rating, and the
- * store's across all of its listings.
- *
- * Store rating is what buyers judge a seller by, and it is computed over every
- * review of every listing — a vendor should not be able to bury a bad review by
- * deleting the listing it was left on, which is why `Review.storeId` is stored
- * independently of the listing.
- */
 async function recomputeRatings(productId: string, storeId?: string | null) {
   const product = await prisma.review.aggregate({
     where: { productId, status: 'PUBLISHED' },
@@ -165,8 +127,6 @@ export async function updateReview(
       rating: input.rating,
       title: input.title,
       comment: input.comment,
-      // An edited review invalidates the vendor's reply to the old text —
-      // leaving it attached would misrepresent what they were answering.
       ...(input.comment && input.comment !== review.comment && review.vendorReply
         ? { vendorReply: null, vendorRepliedAt: null }
         : {}),
@@ -185,11 +145,6 @@ export async function deleteReview(userId: string, reviewId: string) {
   await recomputeRatings(review.productId, review.storeId);
 }
 
-/**
- * The vendor's public response. One reply per review, editable: a vendor who
- * cools down and rewrites an angry first response should be able to, and the
- * timestamp shows when they last did.
- */
 export async function replyToReview(ownerId: string, reviewId: string, reply: string) {
   const review = await prisma.review.findUnique({
     where: { id: reviewId },
@@ -255,7 +210,6 @@ export async function listProductReviews(
     prisma.review.findMany({
       where,
       select: REVIEW_SELECT,
-      // Verified reviews first: they are the ones backed by a real exchange.
       orderBy: [{ isVerified: 'desc' }, { createdAt: 'desc' }],
       skip: (opts.page - 1) * opts.limit,
       take: opts.limit,
@@ -281,7 +235,6 @@ export async function listProductReviews(
   };
 }
 
-/** Every review across a store's listings — the store's reputation page. */
 export async function listStoreReviews(
   storeId: string,
   opts: { page: number; limit: number; verifiedOnly?: boolean; unrepliedOnly?: boolean },
@@ -290,8 +243,6 @@ export async function listStoreReviews(
     storeId,
     status: PUBLIC_STATUSES,
     ...(opts.verifiedOnly ? { isVerified: true } : {}),
-    // A never-written field is not null in MongoDB, so matching only null would
-    // report no unanswered reviews at all.
     ...(opts.unrepliedOnly
       ? { OR: [{ vendorReply: null }, { vendorReply: { isSet: false } }] }
       : {}),
@@ -321,15 +272,12 @@ export async function listStoreReviews(
       averageRating: store?.avgRating ?? 0,
       reviewCount: store?.reviewCount ?? 0,
       distribution: dist,
-      // Shown alongside the rating: how attentive the seller is, which matters
-      // as much as their score when nothing is transacted on-platform.
       responseRate: store?.responseRate ?? null,
       avgResponseMins: store?.avgResponseMins ?? null,
     },
   };
 }
 
-/** Admin moderation. Removing a review pulls it out of both rollups. */
 export async function setReviewStatus(
   reviewId: string,
   status: 'PUBLISHED' | 'FLAGGED' | 'REMOVED',

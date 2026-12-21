@@ -13,11 +13,6 @@ function requireUserId(req: Request): string {
   return req.user.id;
 }
 
-/**
- * POST /api/v1/malls
- * Create the authenticated user's mall. Starts in DRAFT — not visible to
- * buyers until the subscription is paid.
- */
 export const create = catchAsync(async (req: Request, res: Response) => {
   const mall = await mallService.createMall(requireUserId(req), req.body);
 
@@ -28,13 +23,9 @@ export const create = catchAsync(async (req: Request, res: Response) => {
   });
 });
 
-/** GET /api/v1/malls/me */
 export const getMine = catchAsync(async (req: Request, res: Response) => {
   const mall = await mallService.getMyMall(requireUserId(req));
 
-  // The owner's dollar balance, so the dashboard can say "top up $X" before
-  // attempting a charge instead of after it fails. null = the wallet service
-  // could not be reached, which the client must read as unknown, not empty.
   const wallet = await getWalletUsdBalance(mall.ownerId)
     .then((b) => ({ currency: 'USD', availableMinor: b.availableMinor, lockedMinor: b.lockedMinor }))
     .catch((err) => {
@@ -45,30 +36,22 @@ export const getMine = catchAsync(async (req: Request, res: Response) => {
   res.status(200).json({ success: true, data: { ...mall, wallet } });
 });
 
-/** PATCH /api/v1/malls/me */
 export const updateMine = catchAsync(async (req: Request, res: Response) => {
   const mall = await mallService.updateMyMall(requireUserId(req), req.body);
   res.status(200).json({ success: true, data: mall, message: 'Mall updated' });
 });
 
-/** GET /api/v1/malls/plans — public pricing */
 export const listPlans = catchAsync(async (_req: Request, res: Response) => {
   const plans = await subscriptionService.getActivePlans('MALL');
   res.status(200).json({ success: true, data: plans });
 });
 
-/** GET /api/v1/malls/me/subscription */
 export const getMySubscription = catchAsync(async (req: Request, res: Response) => {
   const mall = await mallService.getMyMall(requireUserId(req));
   const subscription = await mallSubscriptionService.getSubscriptionForMall(mall.id);
   res.status(200).json({ success: true, data: subscription });
 });
 
-/**
- * POST /api/v1/malls/me/subscription/charge
- * Pays the current period. A declined charge is a 402, not a 500 — the
- * request worked, the wallet just did not have the money.
- */
 export const chargeMySubscription = catchAsync(async (req: Request, res: Response) => {
   const mall = await mallService.getMyMall(requireUserId(req));
   const outcome = await mallSubscriptionService.chargeMallSubscription(mall.id);
@@ -94,7 +77,6 @@ export const chargeMySubscription = catchAsync(async (req: Request, res: Respons
   });
 });
 
-/** POST /api/v1/malls/me/subscription/cancel */
 export const cancelMySubscription = catchAsync(async (req: Request, res: Response) => {
   const mall = await mallService.getMyMall(requireUserId(req));
   const subscription = await mallSubscriptionService.cancelMallSubscription(mall.id);
@@ -106,7 +88,6 @@ export const cancelMySubscription = catchAsync(async (req: Request, res: Respons
   });
 });
 
-/** POST /api/v1/malls/me/subscription/resume — see the store equivalent. */
 export const resumeMySubscription = catchAsync(async (req: Request, res: Response) => {
   const mall = await mallService.getMyMall(requireUserId(req));
   const subscription = await mallSubscriptionService.resumeMallSubscription(mall.id);
@@ -118,7 +99,6 @@ export const resumeMySubscription = catchAsync(async (req: Request, res: Respons
   });
 });
 
-/** PUT /api/v1/malls/me/featured */
 export const setFeatured = catchAsync(async (req: Request, res: Response) => {
   const mall = await mallService.setFeaturedListings(requireUserId(req), req.body.listingIds);
   res.status(200).json({
@@ -128,19 +108,16 @@ export const setFeatured = catchAsync(async (req: Request, res: Response) => {
   });
 });
 
-/** GET /api/v1/malls/me/substores */
 export const listSubstores = catchAsync(async (req: Request, res: Response) => {
   const substores = await mallService.listMySubstores(requireUserId(req));
   res.status(200).json({ success: true, data: substores });
 });
 
-/** POST /api/v1/malls/me/substores */
 export const createSubstore = catchAsync(async (req: Request, res: Response) => {
   const substore = await mallService.createSubstore(requireUserId(req), req.body);
   res.status(201).json({ success: true, data: substore, message: 'Store created' });
 });
 
-/** GET /api/v1/malls/me/substores/:substoreId */
 export const getSubstore = catchAsync(async (req: Request, res: Response) => {
   const substore = await mallService.getOwnedSubstore(
     requireUserId(req),
@@ -149,7 +126,6 @@ export const getSubstore = catchAsync(async (req: Request, res: Response) => {
   res.status(200).json({ success: true, data: substore });
 });
 
-/** PATCH /api/v1/malls/me/substores/:substoreId */
 export const updateSubstore = catchAsync(async (req: Request, res: Response) => {
   const substore = await mallService.updateSubstore(
     requireUserId(req),
@@ -159,7 +135,6 @@ export const updateSubstore = catchAsync(async (req: Request, res: Response) => 
   res.status(200).json({ success: true, data: substore, message: 'Store updated' });
 });
 
-/** DELETE /api/v1/malls/me/substores/:substoreId */
 export const archiveSubstore = catchAsync(async (req: Request, res: Response) => {
   const result = await mallService.archiveSubstore(
     requireUserId(req),
@@ -174,7 +149,6 @@ export const archiveSubstore = catchAsync(async (req: Request, res: Response) =>
   });
 });
 
-/** POST /api/v1/malls/me/substores/:substoreId/restore */
 export const restoreSubstore = catchAsync(async (req: Request, res: Response) => {
   const substore = await mallService.restoreSubstore(
     requireUserId(req),
@@ -183,10 +157,6 @@ export const restoreSubstore = catchAsync(async (req: Request, res: Response) =>
   res.status(200).json({ success: true, data: substore, message: 'Store restored' });
 });
 
-/**
- * GET /api/v1/malls/me/listings — every listing across the mall's substores.
- * One call for the featured picker instead of one per substore.
- */
 export const listMallListings = catchAsync(async (req: Request, res: Response) => {
   const status = typeof req.query.status === 'string' ? req.query.status : undefined;
   const listings = await mallService.listMallListings(requireUserId(req), {
@@ -195,7 +165,6 @@ export const listMallListings = catchAsync(async (req: Request, res: Response) =
   res.status(200).json({ success: true, data: listings });
 });
 
-/** GET /api/v1/malls — public directory of paid-up malls */
 export const listPublic = catchAsync(async (req: Request, res: Response) => {
   const query = mallQuerySchema.parse(req.query);
   const { malls, total } = await mallService.listPublicMalls(query);
@@ -212,7 +181,6 @@ export const listPublic = catchAsync(async (req: Request, res: Response) => {
   });
 });
 
-/** GET /api/v1/malls/:slug — public mall page (branding, substores, featured) */
 export const getBySlug = catchAsync(async (req: Request, res: Response, next: NextFunction) => {
   const mall = await mallService.getPublicMallBySlug(String(req.params.slug));
   if (!mall) return next(createError(404, 'Mall not found'));

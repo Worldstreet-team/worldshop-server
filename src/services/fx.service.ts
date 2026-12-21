@@ -1,14 +1,6 @@
 import createError from 'http-errors';
 import { globalLog as logger } from '../configs/loggerConfig';
 
-/**
- * USD exchange rates for every currency, for showing vendors their
- * subscription price in their own money. Display only: subscriptions are
- * charged in USD from the dollar wallet, so nothing is billed at these rates.
- * Checkout's NGN conversion has its own, tighter source (wallet.provider).
- *
- * open.er-api.com publishes once a day, so an hour's cache loses nothing.
- */
 const FX_URL = 'https://open.er-api.com/v6/latest/USD';
 const FX_TTL_MS = 60 * 60 * 1000;
 const FX_FETCH_TIMEOUT_MS = 8_000;
@@ -38,7 +30,6 @@ export async function getUsdRates(): Promise<UsdRates> {
     };
     return cache.value;
   } catch (err) {
-    // A day-old rate is fine for a price label; only fail with nothing at all.
     if (cache) {
       logger.warn('[FX] Rate refresh failed, serving cached rates', { error: (err as Error).message });
       return cache.value;

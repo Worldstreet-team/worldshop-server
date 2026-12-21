@@ -12,9 +12,6 @@ export interface PaginatedResult<T> {
   pagination: Pagination;
 }
 
-/**
- * buildPagination — Creates a Pagination metadata object.
- */
 export function buildPagination(
   total: number,
   page: number,
@@ -31,9 +28,6 @@ export function buildPagination(
   };
 }
 
-/**
- * paginatedResult — Wraps data + pagination into the standard shape.
- */
 export function paginatedResult<T>(
   data: T[],
   total: number,

@@ -3,10 +3,6 @@ import catchAsync from '../utils/catchAsync';
 import createError from 'http-errors';
 import * as profileService from '../services/profile.service';
 
-/**
- * GET /api/v1/profile
- * Returns the authenticated user's profile. Creates one if it doesn't exist.
- */
 export const getProfile = catchAsync(async (req: Request, res: Response, next: NextFunction) => {
   const user = req.user;
 
@@ -22,10 +18,6 @@ export const getProfile = catchAsync(async (req: Request, res: Response, next: N
   });
 });
 
-/**
- * PATCH /api/v1/profile
- * Updates the authenticated user's profile fields.
- */
 export const updateProfile = catchAsync(async (req: Request, res: Response, next: NextFunction) => {
   const user = req.user;
 
@@ -33,7 +25,6 @@ export const updateProfile = catchAsync(async (req: Request, res: Response, next
     return next(createError(401, 'Authentication required'));
   }
 
-  // Ensure profile exists before updating
   await profileService.getOrCreateProfile(user);
 
   const profile = await profileService.updateProfile(user.id, req.body);

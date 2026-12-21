@@ -1,9 +1,5 @@
 import { Request, Response, NextFunction } from 'express';
 
-/**
- * requireAdmin — Must be used AFTER requireAuth.
- * Checks that the authenticated user has the ADMIN role.
- */
 export function requireAdmin(req: Request, res: Response, next: NextFunction): void {
   if (!req.user) {
     res.status(401).json({

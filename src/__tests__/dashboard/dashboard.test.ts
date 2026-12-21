@@ -110,7 +110,6 @@ describe('vendor dashboard', () => {
 
     expect(dash.store.publiclyVisible).toBe(false);
     expect(dash.subscription?.status).toBe('PENDING_PAYMENT');
-    // The store being dark outranks everything else on the page.
     expect(dash.alerts[0]).toMatchObject({ type: 'ACTIVATE', severity: 'critical' });
   });
 
@@ -162,7 +161,7 @@ describe('vendor dashboard', () => {
     const dash = await getDashboard(store.ownerId);
 
     expect(dash.listings).toMatchObject({ published: 2, draft: 1, hidden: 1, total: 4 });
-    expect(dash.listings.limit).toBeNull(); // unlimited on this plan
+    expect(dash.listings.limit).toBeNull();
     expect(dash.alerts.find((a) => a.type === 'DRAFTS')?.message).toMatch(/1 listing/);
   });
 
@@ -191,7 +190,6 @@ describe('vendor dashboard', () => {
     const dash = await getDashboard(store.ownerId);
     const sub = await prisma.subscription.findUnique({ where: { storeId: store.id } });
 
-    // "What your last $5 bought" — not an all-time number dressed up as monthly.
     expect(dash.engagement.since).toEqual(sub!.currentPeriodStart);
   });
 
@@ -216,7 +214,6 @@ describe('vendor dashboard', () => {
     });
 
     let dash = await getDashboard(store.ownerId);
-    // vendorReply is unset, not null — matching only null would report zero forever.
     expect(dash.reputation.unrepliedReviews).toBe(1);
     expect(dash.reputation).toMatchObject({ avgRating: 4, reviewCount: 1 });
 

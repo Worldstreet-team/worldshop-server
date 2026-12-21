@@ -8,7 +8,6 @@ export interface JwtPayload {
   role: 'CUSTOMER' | 'ADMIN';
 }
 
-/** Set by requireStore — the caller's own store. */
 export interface StoreContext {
   id: string;
   slug: string;
@@ -18,7 +17,6 @@ export interface StoreContext {
   city: string | null;
 }
 
-/** Set by requireMall — the caller's own mall. */
 export interface MallContext {
   id: string;
   slug: string;

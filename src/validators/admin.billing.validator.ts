@@ -1,12 +1,8 @@
 import { z } from 'zod';
 
-// Amounts are USD minor units (cents), as SubscriptionPlan stores them. The
-// console converts from dollars before sending.
 const planFields = {
   name: z.string().trim().min(2).max(60),
   amountMinor: z.number().int().min(0).max(10_000_000),
-  // Monthly plans set intervalMonths; day-based plans leave it null and use
-  // intervalDays. See addInterval in subscription.service.
   intervalMonths: z.number().int().min(1).max(24).nullable(),
   intervalDays: z.number().int().min(1).max(730),
   graceDays: z.number().int().min(0).max(60),
@@ -18,8 +14,6 @@ const planFields = {
 };
 
 export const adminPlanCreateSchema = z.object({
-  // Code and kind are fixed at creation: subscriptions point at the plan by
-  // id, but env vars (DEFAULT_PLAN_CODE) and the client pick plans by code.
   code: z
     .string()
     .trim()

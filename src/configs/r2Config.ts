@@ -1,9 +1,13 @@
 import { S3Client } from '@aws-sdk/client-s3';
 
-import { R2_BUCKET_NAME, R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_PUBLIC_URL } from "./envConfig";
+import { IS_PROD, R2_BUCKET_NAME, R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_PUBLIC_URL } from "./envConfig";
 
 if (!R2_ACCOUNT_ID || !R2_ACCESS_KEY_ID || !R2_SECRET_ACCESS_KEY || !R2_BUCKET_NAME) {
-  console.warn('⚠️  Cloudflare R2 env vars missing — image uploads will fail.');
+  console.warn(
+    IS_PROD
+      ? '⚠️  Cloudflare R2 env vars missing — image uploads will fail.'
+      : '⚠️  Cloudflare R2 env vars missing — uploads are kept in .local-uploads/ (development only).',
+  );
 }
 
 export const r2Client = new S3Client({

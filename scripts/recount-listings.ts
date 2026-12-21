@@ -1,14 +1,3 @@
-/**
- * Resyncs Store.listingCount with the store's published listings.
- *
- * The counter is refreshed by the listing service on every publish, unpublish
- * and delete, but listings removed by other means (scripts, direct database
- * work) leave it stale. Store cards print it and browse sorts by it, so a
- * stale value shows "1 listing" on a store with nothing for sale.
- *
- *   npm run recount:listings             # dry run: lists the mismatches
- *   npm run recount:listings -- --apply
- */
 import 'dotenv/config';
 import dns from 'node:dns';
 import prisma from '../src/configs/prismaConfig';

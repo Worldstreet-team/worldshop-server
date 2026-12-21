@@ -2,24 +2,10 @@ import resend from '../configs/resendConfig';
 import { CLIENT_URL, RESEND_FROM_EMAIL } from '../configs/envConfig';
 import { globalLog } from '../configs/loggerConfig';
 
-/**
- * Transactional email.
- *
- * Table-based layout with inline styles only — every mail client strips
- * <style> blocks, and Outlook ignores anything but a table for structure.
- * There is no templating dependency: two messages share one shell, and the
- * shell is easier to read as a function than as a template file.
- *
- * These are security emails, not marketing, so there is deliberately no
- * unsubscribe link and no postal address: both are for bulk mail, and a
- * password link nobody can opt out of should not pretend otherwise.
- */
-
 const FROM = RESEND_FROM_EMAIL
   ? `WorldStore <${RESEND_FROM_EMAIL}>`
   : 'WorldStore <noreply@worldstreetgold.com>';
 
-// Platform theme, matching the app: page ground, gold brand, ink on white.
 const GROUND = '#0B0B0F';
 const GOLD = '#FFCC29';
 const INK = '#0B0B0F';
@@ -27,8 +13,6 @@ const BODY_TEXT = '#52525B';
 const MUTED = '#8E8E97';
 const HAIRLINE = '#E4E4E7';
 
-// Poppins and Public Sans are the app's faces; mail clients that lack them
-// fall through to the system stack rather than to Times.
 const FONT = `'Poppins','Public Sans',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif`;
 
 function clientOrigin(): string {
@@ -44,16 +28,12 @@ function escapeHtml(value: string): string {
 }
 
 interface EmailContent {
-  /** Small uppercase label above the headline. */
   eyebrow: string;
   heading: string;
-  /** Sentences of body copy; each becomes its own paragraph. */
   paragraphs: string[];
-  /** The italic line under the copy — how long the link lasts. */
   note: string;
   buttonLabel: string;
   link: string;
-  /** Inbox preview line, shown next to the subject before the mail is opened. */
   preheader: string;
 }
 
@@ -162,7 +142,6 @@ function render(content: EmailContent): string {
 </html>`;
 }
 
-/** Plain-text alternative. Sending HTML alone is a spam signal. */
 function renderText(content: EmailContent): string {
   return [
     `WORLDSTREET SHOP / ${content.eyebrow.toUpperCase()}`,
@@ -244,7 +223,6 @@ export async function sendAdminPasswordResetEmail(params: {
   if (error) throw new Error(`Resend failed to send reset email: ${error.message}`);
 }
 
-/** Fire-and-forget wrapper for paths where a mail failure must not break the request. */
 export function sendQuietly(promise: Promise<void>, context: string): void {
   promise.catch((err: unknown) => {
     globalLog.error(`Email failed (${context})`, { message: (err as Error)?.message });

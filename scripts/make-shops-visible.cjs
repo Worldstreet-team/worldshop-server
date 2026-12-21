@@ -1,15 +1,3 @@
-// One-off: make two shops visible. Run from the worldshop-server folder:
-//   node scripts/make-shops-visible.cjs
-// Prints every row before and after, and stops without writing if a shop's
-// owner email does not match.
-//
-// Jasmin & Sons: ACTIVE for a year, autoRenew off, so the renewal sweep never
-// bills the owner (it only charges autoRenew subscriptions) and never hides the
-// shop (it only acts on GRACE and CANCELLED).
-//
-// Monogenes Opulence: GRACE until GRACE_DAYS from now, then the sweep hides it
-// (EXPIRED) unless she pays. CHARGE_DURING_GRACE=true lets the sweep try her
-// wallet every hour during grace; false means it just runs out, no charges.
 require('dotenv').config();
 const { PrismaClient } = require('../generated/prisma');
 
@@ -29,7 +17,6 @@ const SHOPS = [
     yearOn.setFullYear(yearOn.getFullYear() + 1);
     const graceEnds = new Date(now.getTime() + GRACE_DAYS * 24 * 60 * 60 * 1000);
 
-    // Check both before writing either.
     const found = [];
     for (const shop of SHOPS) {
       const s = await prisma.store.findUnique({

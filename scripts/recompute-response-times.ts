@@ -1,12 +1,3 @@
-/**
- * Recomputes every store's reply time and response rate with the current
- * rule (the median first reply; see recomputeStoreResponseMetrics). Stored
- * values only refresh when a seller next replies, so after a rule change the
- * old figures stay on store cards until this runs.
- *
- *   npm run recompute:response-times             # dry run: shows the changes
- *   npm run recompute:response-times -- --apply
- */
 import 'dotenv/config';
 import dns from 'node:dns';
 import prisma from '../src/configs/prismaConfig';
@@ -24,7 +15,6 @@ async function main() {
 
   for (const store of stores) {
     if (!apply) {
-      // Same arithmetic as the service, without the write.
       const threads = await prisma.conversation.findMany({
         where: { storeId: store.id, vendorFirstReplyAt: { not: null } },
         select: { createdAt: true, vendorFirstReplyAt: true },

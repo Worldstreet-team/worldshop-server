@@ -8,7 +8,6 @@ const router = Router();
 
 router.use(requireAuth);
 
-// Declared before any :id route.
 router.get('/mine', reportController.mine);
 
 router.post('/', validate(createReportSchema), reportController.create);

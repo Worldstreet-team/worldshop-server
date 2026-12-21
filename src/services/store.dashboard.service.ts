@@ -1,18 +1,3 @@
-/**
- * The vendor dashboard.
- *
- * The old dashboard answered "how much did I sell". That question no longer
- * exists. The two it must answer now are:
- *
- *   1. Is my store visible, and until when?      → subscription
- *   2. Is the subscription doing anything for me? → inquiries, views, replies
- *
- * (1) is what the vendor logs in worried about. (2) is what makes them pay
- * again — a renewal notice with no evidence of value attached reads as rent.
- *
- * Everything here is already denormalised onto Store and Subscription, so this
- * is cheap: a handful of counts rather than aggregations over conversations.
- */
 import createError from 'http-errors';
 import prisma from '../configs/prismaConfig';
 import { globalLog as logger } from '../configs/loggerConfig';
@@ -42,9 +27,6 @@ export async function getDashboard(ownerId: string) {
 
   const subscription = store.subscription;
 
-  // The window the engagement numbers describe. While a subscription is
-  // running, "this period" is the honest frame — it is literally what the
-  // vendor's last subscription fee bought. Otherwise fall back to the last 30 days.
   const periodStart =
     subscription?.status === 'ACTIVE' && subscription.currentPeriodStart
       ? subscription.currentPeriodStart
@@ -62,9 +44,6 @@ export async function getDashboard(ownerId: string) {
     lastCharge,
     walletUsd,
   ] = await Promise.all([
-    // Counted individually rather than with groupBy: an enum value that was
-    // never written breaks aggregation, and a dashboard should not be the
-    // thing that discovers a document predating a schema change.
     prisma.product.count({ where: { storeId: store.id, status: 'PUBLISHED' } }),
     prisma.product.count({ where: { storeId: store.id, status: 'DRAFT' } }),
     prisma.product.count({ where: { storeId: store.id, status: 'HIDDEN' } }),
@@ -78,8 +57,6 @@ export async function getDashboard(ownerId: string) {
       where: {
         storeId: store.id,
         status: { in: ['PUBLISHED', 'FLAGGED'] },
-        // A never-written field is not null in MongoDB, so matching only null
-        // would report zero unanswered reviews forever.
         OR: [{ vendorReply: null }, { vendorReply: { isSet: false } }],
       },
     }),
@@ -93,10 +70,6 @@ export async function getDashboard(ownerId: string) {
       },
     }),
 
-    // The wallet lives in another service, so this is the one part of the
-    // dashboard that can fail on its own. It is informational — knowing the
-    // balance is not worth failing the whole screen for — so a failure
-    // degrades to null and the UI simply omits the figure.
     getWalletUsdBalance(store.ownerId).catch((err) => {
       logger.warn('[Dashboard] Wallet balance unavailable', {
         storeId: store.id,
@@ -110,15 +83,10 @@ export async function getDashboard(ownerId: string) {
   const daysRemaining = daysUntil(subscription?.currentPeriodEnd);
   const publiclyVisible = isVisibleStatus(store.status);
 
-  // What the next charge actually takes from the wallet. Credit is spent
-  // first, so a vendor with enough credit needs no wallet balance at all —
-  // telling them to top up in that case would be wrong.
   const dueMinor = subscription
     ? Math.max(subscription.plan.amountMinor - Math.min(store.creditMinor, subscription.plan.amountMinor), 0)
     : 0;
 
-  // Ordered by what the vendor should deal with first: their store being dark
-  // outranks an unread message.
   const alerts: DashboardAlert[] = [];
 
   if (store.status === 'BANNED' || store.status === 'SUSPENDED') {
@@ -149,9 +117,6 @@ export async function getDashboard(ownerId: string) {
       message: 'Your subscription lapsed and your listings are hidden. Pay to restore them — nothing was deleted.',
     });
   } else if (subscription?.status === 'CANCELLED') {
-    // Without these a vendor who cancelled saw no alert at all, and once the
-    // period ran out had no way back from the dashboard. Inside the period
-    // the way back is resuming (free); after it, paying again.
     alerts.push(
       daysRemaining !== null && daysRemaining > 0 && publiclyVisible
         ? {
@@ -203,8 +168,6 @@ export async function getDashboard(ownerId: string) {
       id: store.id,
       name: store.name,
       slug: store.slug,
-      // Stored as an R2 key or an expired presigned URL; only a fresh
-      // signature renders. Same rule as every other read path.
       logo: store.logo ? await signR2Key(store.logo) : store.logo,
       status: store.status,
       verificationTier: store.verificationTier,
@@ -231,7 +194,6 @@ export async function getDashboard(ownerId: string) {
             intervalDays: subscription.plan.intervalDays,
             listingLimit: subscription.plan.listingLimit,
           },
-          // Non-withdrawable: it exists to pay for visibility, not as savings.
           creditMinor: store.creditMinor,
           lastCharge,
         }
@@ -243,18 +205,14 @@ export async function getDashboard(ownerId: string) {
       hidden: hiddenCount,
       removed: removedCount,
       total: publishedCount + draftCount + hiddenCount + removedCount,
-      // null = unlimited
       limit: subscription?.plan.listingLimit ?? null,
     },
 
-    // null when the wallet service could not be reached — the UI must treat
-    // that as "unknown", not as "empty".
     wallet: walletUsd
       ? {
           currency: 'USD',
           availableMinor: walletUsd.availableMinor,
           lockedMinor: walletUsd.lockedMinor,
-          /** What the next subscription charge will take, after store credit. */
           dueMinor,
           sufficient: walletUsd.availableMinor >= dueMinor,
         }
@@ -263,8 +221,6 @@ export async function getDashboard(ownerId: string) {
     inbox: { unread, openThreads },
 
     engagement: {
-      // The frame these numbers describe, so the UI can label it honestly
-      // rather than implying "all time".
       since: periodStart,
       inquiriesThisPeriod: threadsThisPeriod,
       inquiriesAllTime: store.inquiryCount,

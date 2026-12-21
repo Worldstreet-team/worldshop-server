@@ -2,11 +2,6 @@ import prisma from '../configs/prismaConfig';
 import type { UpdateProfileInput } from '../validators/profile.validator';
 import type { JwtPayload } from '../types/express';
 
-/**
- * Get or create a user profile.
- * On first access, creates a profile from the JWT payload (external auth data).
- * Also updates empty names from JWT if available.
- */
 export async function getOrCreateProfile(user: JwtPayload) {
   if (!user.id) {
     throw new Error('User ID is required to get or create a profile');
@@ -17,14 +12,12 @@ export async function getOrCreateProfile(user: JwtPayload) {
   });
 
   if (!profile) {
-    // Check if a profile with this email already exists (e.g. from a different auth instance)
     if (user.email) {
       const existingByEmail = await prisma.userProfile.findUnique({
         where: { email: user.email },
       });
 
       if (existingByEmail) {
-        // Re-link the existing profile to the new Clerk userId
         profile = await prisma.userProfile.update({
           where: { email: user.email },
           data: {
@@ -46,7 +39,6 @@ export async function getOrCreateProfile(user: JwtPayload) {
       },
     });
   } else {
-    // Update profile with JWT data if names are empty but JWT has them
     const needsUpdate =
       (!profile.firstName && user.firstName) ||
       (!profile.lastName && user.lastName);
@@ -65,11 +57,7 @@ export async function getOrCreateProfile(user: JwtPayload) {
   return profile;
 }
 
-/**
- * Update the user's profile.
- */
 export async function updateProfile(userId: string, data: UpdateProfileInput) {
-  // Build the update payload, converting dateOfBirth string to Date
   const updateData: Record<string, unknown> = { ...data };
   if (data.dateOfBirth !== undefined) {
     updateData.dateOfBirth = data.dateOfBirth ? new Date(data.dateOfBirth) : null;
@@ -83,9 +71,6 @@ export async function updateProfile(userId: string, data: UpdateProfileInput) {
   return profile;
 }
 
-/**
- * Get profile by userId (internal use).
- */
 export async function getProfileByUserId(userId: string) {
   return prisma.userProfile.findUnique({
     where: { userId },

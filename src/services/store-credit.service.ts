@@ -1,16 +1,3 @@
-/**
- * Store credit — prepaid subscription value held on the platform.
- *
- * Two sources: balances migrated from the pre-pivot commission model (money
- * the platform already owed vendors) and admin grants. It is spent before the
- * vendor's wallet is touched, and it is not withdrawable: it exists to pay for
- * visibility, not as a stored-value account.
- *
- * `Store.creditMinor` is the working balance; `StoreCreditEntry` is the audit
- * trail behind it. Both move in the same transaction, so the balance can
- * always be re-derived from the entries — important, because this is money the
- * platform owes and a bare integer would be unauditable.
- */
 import createError from 'http-errors';
 import prisma from '../configs/prismaConfig';
 import { globalLog as logger } from '../configs/loggerConfig';
@@ -22,21 +9,9 @@ export type CreditMovement = {
   balanceAfter: number;
 };
 
-/**
- * Moves credit and records it atomically.
- *
- * `reference` makes this idempotent: a replayed grant or a retried
- * subscription debit collides on the unique index and is reported as
- * `applied: false` rather than moving money a second time.
- *
- * Debits are clamped at the available balance by the caller — this function
- * refuses to write a negative balance rather than silently allowing an
- * overdraft on credit the platform never issued.
- */
 export async function recordCredit(opts: {
   storeId: string;
   type: StoreCreditEntryType;
-  /** Positive to credit, negative to debit. */
   amountMinor: number;
   reference: string;
   note?: string;
@@ -83,8 +58,6 @@ export async function recordCredit(opts: {
       }),
     ]);
   } catch (err) {
-    // Two concurrent callers with the same reference: the loser sees the
-    // unique-index violation and reports "already applied", which is correct.
     if ((err as { code?: string }).code === 'P2002') {
       return { applied: false, amountMinor: opts.amountMinor, balanceAfter: balanceBefore };
     }

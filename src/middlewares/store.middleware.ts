@@ -1,18 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import prisma from '../configs/prismaConfig';
 
-/**
- * requireStore — must run AFTER requireAuth.
- *
- * Replaces `requireVendor` for the marketplace model. Owning a store is what
- * makes someone a vendor now, so this resolves the caller's store instead of
- * reading the legacy `isVendor` flag off the identity JWT — a flag that is
- * never set for anyone who signed up after the pivot.
- *
- * Deliberately does NOT require a paid subscription. An unpaid vendor must be
- * able to build their catalogue before they are asked for money; the paywall
- * gates who can *see* the listings, not who can create them.
- */
 export async function requireStore(req: Request, res: Response, next: NextFunction): Promise<void> {
   if (!req.user?.id) {
     res.status(401).json({ success: false, message: 'Authentication required.' });
@@ -49,12 +37,6 @@ export async function requireStore(req: Request, res: Response, next: NextFuncti
   next();
 }
 
-/**
- * requireMall — must run AFTER requireAuth. Resolves the caller's mall the way
- * requireStore resolves their personal store. Same deliberate choice not to
- * require a paid subscription: an unpaid mall owner can build out substores
- * and catalogues; the paywall gates visibility, not authoring.
- */
 export async function requireMall(req: Request, res: Response, next: NextFunction): Promise<void> {
   if (!req.user?.id) {
     res.status(401).json({ success: false, message: 'Authentication required.' });
@@ -91,12 +73,6 @@ export async function requireMall(req: Request, res: Response, next: NextFunctio
   next();
 }
 
-/**
- * requireSubstore — must run AFTER requireMall. Resolves `:substoreId` to one
- * of the caller's mall's substores and sets it as `req.store`, so the existing
- * listing controllers (which only look at req.store) manage substore listings
- * without knowing malls exist.
- */
 export async function requireSubstore(
   req: Request,
   res: Response,
@@ -107,8 +83,6 @@ export async function requireSubstore(
     return;
   }
 
-  // Validate before querying: a malformed id makes Prisma-on-Mongo throw
-  // ("Malformed ObjectID"), turning a bad URL into a 500.
   const substoreId = String(req.params.substoreId);
   if (!/^[0-9a-f]{24}$/.test(substoreId)) {
     res.status(404).json({ success: false, message: 'Store not found.' });
@@ -125,8 +99,6 @@ export async function requireSubstore(
     return;
   }
 
-  // DRAFT means the owner archived this substore — its plan slot was given
-  // back, so its catalogue must not stay writable. Restore it first.
   if (substore.status === 'DRAFT') {
     res.status(409).json({
       success: false,
@@ -136,9 +108,6 @@ export async function requireSubstore(
     return;
   }
 
-  // Substores inherit the mall's standing (checked by requireMall); their own
-  // status otherwise only reflects the mall's billing state, which must not
-  // block authoring — the same rule as requireStore's unpaid-vendor stance.
   req.store = substore;
   next();
 }

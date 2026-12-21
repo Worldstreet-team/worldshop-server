@@ -83,8 +83,6 @@ async function makeListing(storeId: string) {
   });
 }
 
-/** An ACTIVE mall with `substoreCount` ACTIVE substores, created directly —
- *  billing is out of scope here. */
 async function makeMall(name: string, substoreCount = 2) {
   const ownerId = `${PREFIX}mallowner-${name}`;
   await createTestUser({ userId: ownerId });
@@ -181,8 +179,6 @@ describe('reports and moderation', () => {
       rating: 1, comment: 'A review the seller believes is fake.',
     });
 
-    // The review's target resolves to the store it is about, so a naive
-    // self-report guard would block the one person most likely to spot it.
     const report = await reports.createReport(store.ownerId, {
       targetType: 'REVIEW',
       targetId: review.id,
@@ -211,8 +207,6 @@ describe('reports and moderation', () => {
 
     await reports.createReport(reporter, { targetType: 'LISTING', targetId: listing.id, reason: 'SCAM' });
 
-    // The count is what an admin ranks the queue by; one person must not be
-    // able to inflate it.
     await expect(
       reports.createReport(reporter, { targetType: 'LISTING', targetId: listing.id, reason: 'MISLEADING' }),
     ).rejects.toThrow(/already reported/i);
@@ -237,7 +231,6 @@ describe('reports and moderation', () => {
     const queue = await reports.listQueue({});
     const [first, second] = queue;
 
-    // Three reports on one listing must not read the same as three unrelated ones.
     expect(first.targetId).toBe(scam.id);
     expect(first.reportCount).toBe(3);
     expect(second.reportCount).toBe(1);
@@ -275,7 +268,6 @@ describe('reports and moderation', () => {
 
     const result = await reports.actionReport(ids[0], ADMIN, 'REMOVE_LISTING', 'Banned goods');
 
-    // One decision must clear the queue, not leave duplicates for the next admin.
     expect(result.reportsClosed).toBe(2);
     expect((await prisma.product.findUnique({ where: { id: listing.id } }))?.status).toBe('REMOVED');
     expect(await reports.listQueue({})).toHaveLength(0);
@@ -298,8 +290,6 @@ describe('reports and moderation', () => {
 
     const result = await reports.actionReport(report.id, ADMIN, 'SUSPEND_STORE', 'Multiple scam reports');
 
-    // Store status alone removes it from browse, but listings stay reachable
-    // by direct link.
     expect(result.listingsHidden).toBe(2);
     expect((await prisma.store.findUnique({ where: { id: store.id } }))?.status).toBe('SUSPENDED');
     const stillPublished = await prisma.product.count({
@@ -352,8 +342,6 @@ describe('reports and moderation', () => {
     });
     expect(stillPublished).toBe(0);
 
-    // Substore status is the billing cascade's ledger — an admin mall
-    // suspension must not overwrite it.
     for (const s of substores) {
       expect((await prisma.store.findUnique({ where: { id: s.id } }))?.status).toBe('ACTIVE');
     }
@@ -419,7 +407,6 @@ describe('reports and moderation', () => {
       reason: 'FAKE_REVIEW',
     });
 
-    // Flagged, not hidden — the dispute is visible to everyone while it is open.
     expect((await prisma.review.findUnique({ where: { id: review.id } }))?.status).toBe('FLAGGED');
     const listed = await reviews.listProductReviews(listing.id, { page: 1, limit: 20 });
     expect(listed.total).toBe(1);
@@ -469,7 +456,6 @@ describe('reports and moderation', () => {
     const result = await reports.dismissReport(report.id, ADMIN, 'Review looks genuine');
 
     expect(result.dismissed).toBe(1);
-    // The dispute is settled, so the flag comes off.
     expect((await prisma.review.findUnique({ where: { id: review.id } }))?.status).toBe('PUBLISHED');
   });
 

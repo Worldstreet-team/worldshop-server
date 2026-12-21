@@ -1,23 +1,3 @@
-/**
- * Deletes malls and everything that hangs off them.
- *
- *   npm run delete:malls                    # dry run — counts only
- *   npm run delete:malls -- --apply         # every mall
- *   npm run delete:malls -- --slug naija-market --apply
- *
- * A mall owns stores (Store, kind MALL_SUBSTORE), and each of those owns
- * listings, conversations, reviews and credit entries. Prisma emulates
- * referential actions on Mongo, but only for the relations it is told to
- * traverse — so every child is deleted explicitly here, deepest first, rather
- * than trusting a cascade to reach three levels down. Anything missed would
- * survive as an orphan pointing at a store id that no longer resolves.
- *
- * What this does NOT touch: UserProfile (identity is shared with the other
- * WorldStreet apps and lives in another database), personal stores, and any
- * Report rows — a report is moderation history and outlives its target.
- *
- * Idempotent: a second run finds nothing.
- */
 import 'dotenv/config';
 import dns from 'node:dns';
 import prisma from '../src/configs/prismaConfig';
@@ -95,8 +75,6 @@ async function main() {
     return;
   }
 
-  // Deepest first. Not one transaction: Mongo caps transaction size and time,
-  // and a partial run is safe to resume — every step is a delete by id set.
   const steps: [string, () => Promise<{ count: number }>][] = [
     ['messages', () => prisma.message.deleteMany({ where: { conversationId: { in: conversationIds } } })],
     ['conversations', () => prisma.conversation.deleteMany({ where: { id: { in: conversationIds } } })],

@@ -1,14 +1,9 @@
 import { z } from 'zod';
 
-/**
- * Reasons are a fixed list rather than free text: the queue is ranked and
- * filtered by them, and "scam" written eleven different ways cannot be counted.
- * `details` is where the reporter explains.
- */
 export const REPORT_REASONS = [
   'SCAM',
-  'PROHIBITED',      // illegal or banned goods
-  'MISLEADING',      // wrong photos, fake specs, bait pricing
+  'PROHIBITED',
+  'MISLEADING',
   'MISCATEGORISED',
   'DUPLICATE',
   'OFFENSIVE',
@@ -38,8 +33,6 @@ export type ReportAction = (typeof REPORT_ACTIONS)[number];
 
 export const actionReportSchema = z.object({
   action: z.enum(REPORT_ACTIONS),
-  // Recorded on every report closed by this decision — the audit trail for why
-  // a store was taken off the marketplace.
   note: z.string().trim().max(500).optional(),
 });
 

@@ -3,11 +3,6 @@ import type { Request } from 'express';
 import catchAsync from '../utils/catchAsync';
 import * as uploadService from '../services/upload.service';
 
-/**
- * POST /api/v1/admin/upload/images
- * Upload one or more images to Cloudflare R2.
- * Returns array of { key, signedUrl, originalName, size, mimeType }.
- */
 export const uploadImages = catchAsync(async (req: Request, res: Response, _next: NextFunction) => {
   const files = (req as any).files as { buffer: Buffer; originalname: string; mimetype: string; size: number }[];
 
@@ -25,11 +20,6 @@ export const uploadImages = catchAsync(async (req: Request, res: Response, _next
   });
 });
 
-/**
- * DELETE /api/v1/admin/upload/images
- * Delete one or more images from Cloudflare R2 by key.
- * Body: { keys: string[] }
- */
 export const deleteImages = catchAsync(async (req: Request, res: Response, _next: NextFunction) => {
   const { keys } = req.body as { keys: string[] };
 

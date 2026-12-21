@@ -1,23 +1,3 @@
-/**
- * Vendor listing management for the marketplace model.
- *
- * Two independent gates decide whether a listing is publicly visible:
- *
- *   1. the LISTING is PUBLISHED   — the vendor says it's ready
- *   2. the STORE is paid up       — ACTIVE or GRACE
- *
- * Both must be open. Vendors can build their whole catalogue and mark it
- * published while still unpaid; nothing is public, and the moment the
- * subscription fee clears everything appears at once. That ordering matters — asking someone to
- * pay before they can see their own shop populated is a much worse sell than
- * showing them a finished storefront behind a paywall.
- *
- * Detail is captured in two layers:
- *   - `attributes`   — values for the admin's CategoryAttribute set. Controlled
- *                      vocabulary, validated, and therefore filterable.
- *   - `customFields` — free-form rows the vendor invents per product. Shown as
- *                      a spec table, never used as a filter.
- */
 import { randomBytes } from 'node:crypto';
 import createError from 'http-errors';
 import prisma from '../configs/prismaConfig';
@@ -37,19 +17,8 @@ import type {
 } from '../validators/listing.validator';
 import { dealProblem } from '../validators/listing.validator';
 
-/** Statuses that make a store's published listings visible to buyers. */
 const VISIBLE_STORE_STATUSES: Prisma.EnumStoreStatusFilter = { in: ['ACTIVE', 'GRACE'] };
 
-/**
- * A free slug for a new listing. On a collision the seller's store slug is
- * appended, and only if that is taken too (the same store reusing a title) a
- * short random tail.
- *
- * This used to count up (-2, -3, …). A counter says "duplicate" in the URL
- * and tells the buyer nothing, and two sellers listing the same product name
- * is normal on a marketplace. Existing slugs are left alone: they are links
- * people have shared.
- */
 async function buildUniqueSlug(name: string, storeSlug?: string): Promise<string> {
   const base = slugify(name) || 'listing';
   const isFree = async (candidate: string) =>
@@ -66,12 +35,6 @@ async function buildUniqueSlug(name: string, storeSlug?: string): Promise<string
   return `${owned}-${Date.now().toString(36)}`;
 }
 
-/**
- * Categories are two levels deep and listings attach to a leaf. A parent
- * category is a browse heading, not a place to file a product — allowing both
- * would split the same products across two levels and make filtering
- * inconsistent.
- */
 async function assertLeafCategory(categoryId: string) {
   const category = await prisma.category.findUnique({
     where: { id: categoryId },
@@ -85,11 +48,6 @@ async function assertLeafCategory(categoryId: string) {
   return category;
 }
 
-/**
- * Rejects attribute values the category does not define. Silently dropping
- * them would leave the vendor believing they had recorded something that
- * search will never see.
- */
 async function assertKnownAttributes(categoryId: string, attributes?: Record<string, unknown>) {
   if (!attributes || Object.keys(attributes).length === 0) return;
 
@@ -110,11 +68,6 @@ function toJson(value: unknown): Prisma.InputJsonValue {
   return value as Prisma.InputJsonValue;
 }
 
-/**
- * Drops a deal that has ended. Public reads pass listings through this, so
- * an expired deal stops showing a was-price the moment it ends, with no job
- * needed to clear the stored fields.
- */
 export function withLiveDeal<T extends { compareAtPrice?: number | null; dealEndsAt?: Date | null }>(
   listing: T,
   now = new Date(),
@@ -142,8 +95,6 @@ export async function createListing(
       storeId: store.id,
 
       priceType: input.priceType,
-      // Kept non-null for the legacy ecommerce columns; ON_REQUEST listings
-      // carry 0 and are rendered as "contact for price".
       basePrice: input.basePrice ?? 0,
       maxPrice: input.maxPrice,
       isNegotiable: input.isNegotiable,
@@ -195,9 +146,6 @@ export async function updateListing(storeId: string, listingId: string, input: U
     throw createError(403, 'This listing was removed by an administrator and cannot be edited');
   }
 
-  // A deal is only valid against the price it reduces, so it is checked on
-  // the input merged over what is stored. An ended deal left on the record
-  // is no deal at all: editing something else must not fail on it.
   const now = new Date();
   const touchesDeal = input.compareAtPrice !== undefined || input.dealEndsAt !== undefined;
   const touchesPrice = input.basePrice !== undefined || input.priceType !== undefined;
@@ -221,8 +169,6 @@ export async function updateListing(storeId: string, listingId: string, input: U
   if (input.categoryId) await assertLeafCategory(input.categoryId);
   if (input.attributes && categoryId) await assertKnownAttributes(categoryId, input.attributes);
 
-  // Variants are replaced wholesale: the vendor UI edits them as one table,
-  // and diffing rows by index silently reassigns photos when one is deleted.
   if (input.variants) {
     await prisma.productVariant.deleteMany({ where: { productId: listingId } });
   }
@@ -276,14 +222,6 @@ export type PublishResult = {
   message: string;
 };
 
-/**
- * Marks a listing ready. Enforces the category's listing standards first —
- * this is the point where "well-detailed" stops being a hope and becomes a
- * requirement, since required attributes and at least one image are checked.
- *
- * Publishing an unpaid store's listing is allowed and reports back that it is
- * not yet live, rather than failing.
- */
 export async function publishListing(
   store: { id: string; status: string },
   listingId: string,
@@ -294,11 +232,6 @@ export async function publishListing(
     throw createError(403, 'This listing was removed by an administrator');
   }
 
-  // Checked again at publish, not just at create/update. A listing can end up
-  // on a parent category without either of those running — a pre-pivot listing
-  // whose flat category later gained children, or an admin adding children to a
-  // category that already had listings. Publishing one puts an unfilterable
-  // item into browse, because attributes live on the leaf.
   if (!listing.categoryId) throw createError(400, 'Choose a category before publishing');
   await assertLeafCategory(listing.categoryId);
 
@@ -351,7 +284,6 @@ export async function deleteListing(storeId: string, listingId: string) {
   await refreshListingCount(storeId);
 }
 
-/** Keeps Store.listingCount honest — it drives store cards and browse sorting. */
 async function refreshListingCount(storeId: string) {
   const count = await prisma.product.count({ where: { storeId, status: 'PUBLISHED' } });
   await prisma.store.update({ where: { id: storeId }, data: { listingCount: count } });
@@ -376,9 +308,6 @@ export async function listMyListings(storeId: string, query: ListingQueryInput) 
     prisma.product.count({ where }),
   ]);
 
-  // Annotated here rather than only at publish time: the vendor needs to see
-  // what is blocking a draft on the list itself, without having to click
-  // Publish and catch a toast that disappears.
   const annotated = await annotateCompliance(listings);
   return { listings: await signProductRecords(annotated), total };
 }
@@ -391,11 +320,6 @@ export async function getMyListing(storeId: string, listingId: string) {
   return listing ? signProductRecord(listing) : listing;
 }
 
-/**
- * The form contract for a category: which attributes the vendor must fill,
- * which values are allowed, and which of them buyers can filter on. The vendor
- * UI renders its dynamic fields from this.
- */
 export async function getCategoryFormSpec(categoryId: string) {
   const category = await assertLeafCategory(categoryId);
   const attributes = await getCategoryAttributes(categoryId);
@@ -415,7 +339,6 @@ export async function getCategoryFormSpec(categoryId: string) {
   };
 }
 
-/** What a buyer needs to decide whether to make contact. */
 const PUBLIC_LISTING_INCLUDE = {
   variants: true,
   category: { select: { id: true, name: true, slug: true, parentId: true } },
@@ -424,20 +347,11 @@ const PUBLIC_LISTING_INCLUDE = {
       id: true, name: true, slug: true, logo: true, verificationTier: true,
       country: true, state: true, city: true, phone: true, whatsapp: true, website: true,
       avgRating: true, reviewCount: true, listingCount: true,
-      // Attentiveness matters as much as rating when nothing is transacted
-      // on-platform, so it travels with the listing.
       responseRate: true, avgResponseMins: true, createdAt: true,
     },
   },
 } as const;
 
-/**
- * A single public listing, by id or slug.
- *
- * Both gates apply, and a listing failing either is reported as missing rather
- * than hidden-but-acknowledged: whether an unpaid store has a listing is not
- * something the public needs to know.
- */
 export async function getPublicListing(idOrSlug: string) {
   const isObjectId = /^[0-9a-fA-F]{24}$/.test(idOrSlug);
 
@@ -451,8 +365,6 @@ export async function getPublicListing(idOrSlug: string) {
   });
   if (!listing) return null;
 
-  // Counted for the vendor's dashboard. Deliberately not awaited — a slow
-  // counter update should never delay the page a buyer is waiting for.
   prisma.product
     .update({ where: { id: listing.id }, data: { viewCount: { increment: 1 } } })
     .catch(() => undefined);
@@ -462,7 +374,6 @@ export async function getPublicListing(idOrSlug: string) {
   return signed;
 }
 
-/** A store's public catalogue, for its storefront page. */
 export async function listStoreListings(
   storeId: string,
   opts: { page: number; limit: number; categoryId?: string; search?: string },
@@ -491,7 +402,6 @@ export async function listStoreListings(
   return { listings: await signProductRecords(listings.map((l) => withLiveDeal(l))), total };
 }
 
-/** Public browse. Both gates enforced here, in one place. */
 export async function listPublicListings(query: {
   page: number;
   limit: number;
@@ -499,14 +409,8 @@ export async function listPublicListings(query: {
   country?: string;
   state?: string;
   search?: string;
-  /**
-   * A first-class column rather than a category attribute, so it filters
-   * uniformly across every category instead of being redefined per leaf.
-   */
   condition?: string;
-  /** Attribute facets, e.g. { Size: 'XL' } — only matches the structured layer. */
   attributes?: Record<string, string>;
-  /** Only listings a vendor has put on deal, soonest-ending first. */
   deals?: boolean;
 }) {
   const now = new Date();
@@ -518,8 +422,6 @@ export async function listPublicListings(query: {
     ...(query.state ? { state: query.state } : {}),
     ...(query.condition ? { condition: query.condition } : {}),
     ...(query.search ? { name: { contains: query.search, mode: 'insensitive' } } : {}),
-    // `gt` rather than `not: null` on both: on Mongo a field that was never
-    // set is neither null nor not-null to Prisma, and comparisons skip it.
     ...(query.deals ? { compareAtPrice: { gt: 0 }, dealEndsAt: { gt: now } } : {}),
     ...(query.attributes && Object.keys(query.attributes).length
       ? {

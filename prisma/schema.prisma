@@ -1,9 +1,3 @@
-// This is your Prisma schema file,
-// learn more about it in the docs: https://pris.ly/d/prisma-schema
-
-// Looking for ways to speed up your queries, or scale easily with your serverless or edge functions?
-// Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
-
 generator client {
   provider = "prisma-client-js"
   output   = "../generated/prisma"
@@ -23,12 +17,6 @@ model Task {
   updatedAt   DateTime @updatedAt
 }
 
-// ============================================
-// USER PROFILE
-// Extends the external auth user with shop-specific data.
-// `userId` is the user ID from WorldStreet Identity service.
-// ============================================
-
 enum Gender {
   MALE
   FEMALE
@@ -43,7 +31,7 @@ enum Role {
 
 model UserProfile {
   id               String        @id @default(auto()) @map("_id") @db.ObjectId
-  userId           String        @unique // maps to Clerk user id
+  userId           String        @unique
   email            String        @unique
   firstName        String
   lastName         String
@@ -53,9 +41,6 @@ model UserProfile {
   gender           Gender?
   role             Role          @default(CUSTOMER)
 
-  // Admin console credentials. Shoppers and vendors never have a password —
-  // they authenticate through Clerk. Only the admin console asks for one, so
-  // null is the normal state for everyone except admins who have set one up.
   passwordHash     String?
   passwordSetAt    DateTime?
 
@@ -63,53 +48,33 @@ model UserProfile {
   updatedAt        DateTime      @updatedAt
 }
 
-// ============================================
-// ADMIN CREDENTIAL AUTH
-// The admin console does not use Clerk: admins log in with a password and
-// get a server-issued session cookie. Both models store only a sha256 hash
-// of the token they represent, so a database leak yields nothing usable.
-// ============================================
-
 enum AdminTokenPurpose {
   SETUP
   RESET
 }
 
-/// Single-use, expiring link tokens for setting or resetting an admin password.
 model AdminAuthToken {
   id        String            @id @default(auto()) @map("_id") @db.ObjectId
-  userId    String // UserProfile.userId
-  tokenHash String            @unique // sha256(raw token), hex
+  userId    String
+  tokenHash String            @unique
   purpose   AdminTokenPurpose
   expiresAt DateTime
-  usedAt    DateTime? // consumed by the user, or invalidated by a newer token
+  usedAt    DateTime?
   createdAt DateTime          @default(now())
 
   @@index([userId, purpose])
 }
 
-/// An active admin console login. Fixed expiry, no sliding window.
 model AdminSession {
   id        String    @id @default(auto()) @map("_id") @db.ObjectId
-  userId    String // UserProfile.userId
-  tokenHash String    @unique // sha256(raw token), hex
+  userId    String
+  tokenHash String    @unique
   expiresAt DateTime
   revokedAt DateTime?
   createdAt DateTime  @default(now())
 
   @@index([userId])
 }
-
-// ============================================
-// ADDRESSES
-// Saved delivery addresses per user (max 5).
-// Country defaults to Nigeria with Nigerian states.
-// ============================================
-
-// ============================================
-// CATEGORIES
-// Hierarchical product categories with self-referential parent/child.
-// ============================================
 
 model Category {
   id          String     @id @default(auto()) @map("_id") @db.ObjectId
@@ -136,21 +101,17 @@ model Category {
   @@index([parentId])
 }
 
-// Listing standards per category: which product/variant attributes a vendor
-// must (or may) provide. SELECT attributes constrain values to `options`.
 model CategoryAttribute {
   id         String   @id @default(auto()) @map("_id") @db.ObjectId
   categoryId String   @db.ObjectId
   category   Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
 
-  name         String   // e.g. "Size", "Color", "Material"
-  type         String   @default("SELECT") // SELECT, TEXT, NUMBER
-  options      String[] // Allowed values when type=SELECT
+  name         String
+  type         String   @default("SELECT")
+  options      String[]
   isRequired   Boolean  @default(false)
-  appliesTo    String   @default("VARIANT") // PRODUCT or VARIANT
+  appliesTo    String   @default("VARIANT")
   sortOrder    Int      @default(0)
-  // Only SELECT attributes make good facets; a free-text attribute is
-  // structured enough to validate but too open to filter on.
   isFilterable Boolean  @default(true)
 
   createdAt  DateTime @default(now())
@@ -160,20 +121,13 @@ model CategoryAttribute {
   @@index([categoryId])
 }
 
-// ============================================
-// PRODUCTS
-// Core product catalog with images, variants, and category relation.
-// All prices stored in NGN (₦).
-// ============================================
-
 enum ListingStatus {
-  DRAFT      // vendor is still working on it — never public
-  PUBLISHED  // vendor published it; public IF the store's subscription is paid
-  HIDDEN     // vendor unpublished it
-  REMOVED    // taken down by an admin after a report
+  DRAFT
+  PUBLISHED
+  HIDDEN
+  REMOVED
 }
 
-// Classifieds pricing: not every listing has a single fixed number.
 enum PriceType {
   FIXED
   RANGE
@@ -186,51 +140,32 @@ model Product {
   slug          String           @unique
   description   String
   shortDesc     String?
-  basePrice     Float            // Price in NGN (₦)
+  basePrice     Float
 
   categoryId    String?          @db.ObjectId
   category      Category?        @relation(fields: [categoryId], references: [id])
 
   brand         String?
   material      String?
-  dimensions    Json?            // { length, width, height, unit: "cm" }
+  dimensions    Json?
   tags          String[]
-  images        Json       @default("[]") // Array of { key, alt, isPrimary, sortOrder }
+  images        Json       @default("[]")
 
-  // ── Two-layer detail model ──
-  // `attributes` holds values for the admin-defined CategoryAttribute set:
-  // controlled vocabulary, so it can drive faceted search.
-  //   { "Size": "XL", "Condition": "New", "Storage": "128GB" }
-  // `customFields` is whatever else the vendor wants to say about this one
-  // product. Display-only — free text cannot be filtered on reliably, and
-  // trying would produce "Colour"/"colour"/"Color" as three separate facets.
-  //   [{ label: "Warranty", value: "6 months", sortOrder: 0 }]
   attributes    Json?
   customFields  Json             @default("[]")
 
-  // ── Listing lifecycle ──
-  // A listing is DRAFT until its vendor publishes it, and only reaches the
-  // public browse once the STORE is paid up too. Both gates must be open.
   status        ListingStatus    @default(DRAFT)
   publishedAt   DateTime?
-  condition     String?          // NEW, USED, REFURBISHED
+  condition     String?
   priceType     PriceType        @default(FIXED)
-  maxPrice      Float?           // when priceType = RANGE
-  // ── Deal ──
-  // Set by the vendor: the price before the reduction (above basePrice) and
-  // when the offer stops. FIXED prices only, at most 30 days out (see
-  // dealProblem in the listing validator). Public reads drop both once
-  // dealEndsAt passes, so an ended deal is just a listing again and nothing
-  // has to clear it.
+  maxPrice      Float?
   compareAtPrice Float?
   dealEndsAt     DateTime?
   isNegotiable  Boolean          @default(true)
-  country       String           @default("NG") // ISO 3166-1 alpha-2, copied from the store
-  state         String?          // falls back to the store's location
+  country       String           @default("NG")
+  state         String?
   city          String?
   viewCount     Int              @default(0)
-  // Inquiries are the renewal argument: "you got 40 messages this month" is
-  // what makes the next $5 obvious. Denormalised for the vendor dashboard.
   inquiryCount  Int              @default(0)
 
   conversations Conversation[]
@@ -244,9 +179,6 @@ model Product {
   isActive      Boolean          @default(true)
   isFeatured    Boolean          @default(false)
 
-  // Marketplace pivot: listings belong to a Store. Optional during the
-  // migration — backfilled from `vendorId` by scripts/backfill-stores.ts,
-  // required once every listing has moved.
   storeId       String?          @db.ObjectId
   store         Store?           @relation(fields: [storeId], references: [id])
 
@@ -256,7 +188,6 @@ model Product {
   @@index([categoryId])
   @@index([isActive])
   @@index([storeId])
-  // The home page's "ending soon" rail sorts live deals by this.
   @@index([dealEndsAt])
 }
 
@@ -265,51 +196,19 @@ model ProductVariant {
   productId      String   @db.ObjectId
   product        Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
   name           String
-  attributes     Json     // { size: "XL", color: "Red" }
-  price          Float?   // Override price in NGN
+  attributes     Json
+  price          Float?
   isActive       Boolean  @default(true)
-  // Marketplace: no inventory to track, but a vendor still needs to say
-  // "the red one is gone". Variant photos matter for clothing and shoes.
   isAvailable    Boolean  @default(true)
   images         Json     @default("[]")
 
   @@index([productId])
 }
 
-// ============================================
-// CART
-// Session-based (guest) or user-based cart with items.
-// Guest carts use sessionId; authenticated users use userId.
-// ============================================
-
-// ============================================
-// ORDERS
-// Complete order with items, shipping, and status history.
-// All amounts in NGN (₦).
-// ============================================
-
-// ============================================
-// DELIVERY
-// Delivery partners (carriers) and the shipping methods they offer.
-// Method price is per vendor shipment (each vendor order ships separately).
-// ============================================
-
-// ============================================
-// PAYMENTS
-// Payment records linked to checkout sessions.
-// Amounts stored in NGN (₦).
-// ============================================
-
-// ============================================
-// REVIEWS
-// Product reviews by authenticated users.
-// One review per user per product. Auto-verified if user purchased the product.
-// ============================================
-
 enum ReviewStatus {
   PUBLISHED
-  FLAGGED   // reported, awaiting admin review — still visible
-  REMOVED   // taken down by an admin
+  FLAGGED
+  REMOVED
 }
 
 model Review {
@@ -317,26 +216,18 @@ model Review {
   productId  String   @db.ObjectId
   product    Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
 
-  // Denormalised so a store-level rating can be rolled up without joining
-  // through every listing — and so the review survives the listing being
-  // deleted, which is when a dissatisfied buyer is most likely to be reviewing.
   storeId    String?  @db.ObjectId
   store      Store?   @relation(fields: [storeId], references: [id], onDelete: Cascade)
 
-  userId     String   // maps to external auth user id
-  userName   String   // display name snapshot
-  rating     Int      // 1-5
+  userId     String
+  userName   String
+  rating     Int
   title      String?
   comment    String
 
-  // Trust anchor. There are no purchases to verify against any more, so the
-  // evidence of real contact is a chat thread: reviewing requires having
-  // messaged the store, and `isVerified` marks the ones the vendor answered.
   conversationId String? @db.ObjectId
   isVerified     Boolean @default(false)
 
-  // Vendors have no refund or resolution lever in this model, so a public
-  // response is their only answer to an unfair review.
   vendorReply     String?
   vendorRepliedAt DateTime?
 
@@ -351,76 +242,23 @@ model Review {
   @@index([storeId, status])
 }
 
-// ============================================
-// WISHLIST
-// One wishlist per user with multiple items.
-// ============================================
-
-// ============================================
-// DIGITAL ASSETS
-// Files attached to DIGITAL products (PDFs, docs, etc.).
-// Stored in R2 under "digital-products/" folder.
-// ============================================
-
-// ============================================
-// DOWNLOAD RECORDS
-// Tracks download attempts per order item.
-// Max 5 downloads allowed per order item.
-// ============================================
-
-// ============================================
-// PLATFORM CONFIG
-// Key-value settings (e.g. commissionRate).
-// ============================================
-
 model PlatformConfig {
   id    String @id @default(auto()) @map("_id") @db.ObjectId
   key   String @unique
   value Json
 }
 
-// ============================================
-// LEDGER ENTRY
-// Immutable financial audit trail per vendor.
-// Types: SALE (vendor net), COMMISSION (platform fee), WITHDRAWAL.
-// ============================================
-
-// ============================================
-// VENDOR BALANCE
-// Running balance per vendor.
-// ============================================
-
-// ============================================
-// VENDOR WITHDRAWAL ACCOUNT
-// Bank account details vendors use for payouts.
-// Account name must match the vendor profile name.
-// ============================================
-
-// Vendor payout request for admin-managed manual disbursement.
-// Bank details are snapshotted so the admin pays the account selected at request time.
-
-// ============================================
-// STORE
-// Marketplace pivot: a store is a paid, first-class entity. It is created in
-// DRAFT (owner-visible only) and becomes publicly listed once the first
-// subscription charge clears. Replaces the vendor fields on UserProfile.
-// ============================================
-
-// A store is either a user's own standalone shop or a substore the owner of a
-// Mall created inside it. Substores have no Subscription of their own — the
-// mall's subscription drives their visibility (status cascades on billing
-// transitions, the same way suspension cascades from reports).
 enum StoreKind {
   PERSONAL
   MALL_SUBSTORE
 }
 
 enum StoreStatus {
-  DRAFT      // created, never paid — visible only to its owner
-  ACTIVE     // subscription current
-  GRACE      // renewal failed, still visible
-  EXPIRED    // lapsed — hidden from browse
-  SUSPENDED  // admin action, reversible
+  DRAFT
+  ACTIVE
+  GRACE
+  EXPIRED
+  SUSPENDED
   BANNED
 }
 
@@ -433,27 +271,21 @@ enum VerificationTier {
 
 model Store {
   id               String           @id @default(auto()) @map("_id") @db.ObjectId
-  // UserProfile.userId. Not unique: a mall owner has one Store per substore.
-  // "One PERSONAL store per user" is enforced in code (createStore), since
-  // Mongo/Prisma cannot express a partial unique index over kind=PERSONAL.
   ownerId          String
   kind             StoreKind        @default(PERSONAL)
   mallId           String?          @db.ObjectId
   mall             Mall?            @relation(fields: [mallId], references: [id])
   name             String
-  slug             String           @unique // required, so a plain unique index works
+  slug             String           @unique
   description      String?
   logo             String?
   banner           String?
 
-  // Contact — buyers reach vendors here; in-platform chat is the primary channel
   phone            String?
   whatsapp         String?
   email            String?
   website          String?
 
-  // ISO 3166-1 alpha-2. Nigerian rows predate the field, hence the default;
-  // `state` is the subdivision's display name within that country.
   country          String           @default("NG")
   state            String
   city             String?
@@ -465,20 +297,14 @@ model Store {
   verifiedAt       DateTime?
   verifiedBy       String?
 
-  // Subscription credit, in USD minor units. Spent before the wallet is
-  // touched. Seeded for legacy vendors by scripts/convert-vendor-balances.ts.
   creditMinor      Int              @default(0)
 
-  // Denormalised for store cards and sorting
   avgRating        Float            @default(0)
   reviewCount      Int              @default(0)
   listingCount     Int              @default(0)
   viewCount        Int              @default(0)
 
-  // Trust signals shown to buyers. With nothing transacted on-platform these
-  // are the strongest evidence a store is real and attentive — and they give
-  // the vendor a concrete reason to answer their messages.
-  responseRate     Float?           // 0–1, share of threads the vendor replied to
+  responseRate     Float?
   avgResponseMins  Int?
   inquiryCount     Int              @default(0)
 
@@ -498,26 +324,18 @@ model Store {
   @@index([country, state, status])
 }
 
-// ============================================
-// MALLS
-// A mall is a premium umbrella any user can pay for ($300/month by default).
-// The owner creates substores inside it; the mall subscription covers them
-// all, so substores carry no Subscription row. Public page shows branding,
-// the substore grid and an owner-curated rail of featured listings.
-// ============================================
-
 enum MallStatus {
-  DRAFT      // created, never paid — visible only to its owner
+  DRAFT
   ACTIVE
   GRACE
   EXPIRED
-  SUSPENDED  // admin action, reversible
+  SUSPENDED
   BANNED
 }
 
 model Mall {
   id                 String            @id @default(auto()) @map("_id") @db.ObjectId
-  ownerId            String            @unique // UserProfile.userId — one mall per user
+  ownerId            String            @unique
   name               String
   slug               String            @unique
   description        String?
@@ -529,19 +347,15 @@ model Mall {
   email              String?
   website            String?
 
-  country            String            @default("NG") // ISO 3166-1 alpha-2
+  country            String            @default("NG")
   state              String
   city               String?
   address            String?
 
   status             MallStatus        @default(DRAFT)
 
-  // Owner-curated showcase, capped at 12. Each id is validated on write to be
-  // a PUBLISHED listing belonging to one of this mall's substores, and
-  // re-filtered on read so a since-hidden listing silently drops out.
   featuredListingIds String[]          @db.ObjectId
 
-  // Denormalised for /malls directory cards
   substoreCount      Int               @default(0)
   viewCount          Int               @default(0)
 
@@ -556,9 +370,6 @@ model Mall {
   @@index([country, state, status])
 }
 
-// Parallel to Subscription rather than folded into it: on MongoDB a unique
-// index over an optional storeId is not sparse through Prisma, so two mall
-// subscriptions with storeId unset would collide. Same state machine.
 model MallSubscription {
   id                 String                   @id @default(auto()) @map("_id") @db.ObjectId
   mallId             String                   @unique @db.ObjectId
@@ -579,14 +390,10 @@ model MallSubscription {
   createdAt          DateTime                 @default(now())
   updatedAt          DateTime                 @updatedAt
 
-  // Drives the renewal sweep
   @@index([status, currentPeriodEnd])
   @@index([planId])
 }
 
-// One row per mall billing period. Wallet-only at launch (no credit ledger
-// for malls); chargeRef mallsub_<mallId>_<periodStart ISO> keeps refs disjoint
-// from store charges so a replay can never collide across the two systems.
 model MallSubscriptionCharge {
   id             String           @id @default(auto()) @map("_id") @db.ObjectId
   subscriptionId String           @db.ObjectId
@@ -599,12 +406,12 @@ model MallSubscriptionCharge {
   periodStart    DateTime
   periodEnd      DateTime
 
-  status         String           @default("PENDING") // PENDING, PAID, FAILED
+  status         String           @default("PENDING")
   failureCode    String?
   failureReason  String?
 
-  chargeRef      String           @unique             // mallsub_<mallId>_<periodStart ISO>
-  attempts       Int              @default(0)        // see SubscriptionCharge.attempts
+  chargeRef      String           @unique
+  attempts       Int              @default(0)
   walletRef      String?
   chargedAt      DateTime?
 
@@ -615,15 +422,8 @@ model MallSubscriptionCharge {
   @@index([status])
 }
 
-// ============================================
-// STORE CREDIT
-// Immutable audit trail behind Store.creditMinor. Every movement is a row, so
-// the balance can always be re-derived — a bare integer on Store would leave
-// no way to answer "where did this come from" for money the platform owes.
-// ============================================
-
 enum StoreCreditEntryType {
-  MIGRATED_BALANCE    // converted from a pre-pivot VendorBalance
+  MIGRATED_BALANCE
   ADMIN_GRANT
   SUBSCRIPTION_DEBIT
   REVERSAL
@@ -635,13 +435,11 @@ model StoreCreditEntry {
   store         Store                @relation(fields: [storeId], references: [id], onDelete: Cascade)
 
   type          StoreCreditEntryType
-  amountMinor   Int                  // positive = credit, negative = debit
+  amountMinor   Int
   currency      String               @default("USD")
   balanceBefore Int
   balanceAfter  Int
 
-  // Idempotency: the subscription chargeRef for debits, a migration key for
-  // grants. A replayed operation collides here instead of moving money twice.
   reference     String               @unique
   note          String?
 
@@ -651,39 +449,26 @@ model StoreCreditEntry {
   @@index([type])
 }
 
-// ============================================
-// SUBSCRIPTIONS
-// Vendors pay a recurring fee to keep their store visible. Charged in USD
-// minor units against the central WorldStreet dollar wallet, which already
-// recognises `worldshop` as a spending platform.
-// ============================================
-
 enum SubscriptionStatus {
-  PENDING_PAYMENT // store created, never charged — no trial by default
+  PENDING_PAYMENT
   ACTIVE
-  GRACE           // renewal failed, inside the grace window
-  LAPSED          // grace expired — listings hidden
-  CANCELLED       // vendor opted out; runs to the end of the paid period
+  GRACE
+  LAPSED
+  CANCELLED
 }
 
 model SubscriptionPlan {
   id            String         @id @default(auto()) @map("_id") @db.ObjectId
-  code          String         @unique // "standard"
+  code          String         @unique
   name          String
-  amountMinor   Int            // 500 = $5.00
+  amountMinor   Int
   currency      String         @default("USD")
-  // "Monthly" means the same date each month, not every 30 days. 30-day cycles
-  // drift — 12.17 charges a year instead of 12 — and a vendor who paid on the
-  // 3rd expects to pay on the 3rd. `intervalMonths` takes precedence when set;
-  // `intervalDays` remains for any non-monthly plan (e.g. a 7-day trial).
   intervalMonths Int?          @default(1)
   intervalDays  Int            @default(30)
   graceDays     Int            @default(7)
-  listingLimit  Int?           // null = unlimited
-  // Which product this plan sells: STORE plans attach to a Store's
-  // Subscription, MALL plans to a Mall's MallSubscription.
-  kind          String         @default("STORE") // STORE | MALL
-  substoreLimit Int?           // MALL plans only; null = unlimited
+  listingLimit  Int?
+  kind          String         @default("STORE")
+  substoreLimit Int?
   perks         String[]
   isActive      Boolean        @default(true)
   sortOrder     Int            @default(0)
@@ -715,14 +500,10 @@ model Subscription {
   createdAt          DateTime             @default(now())
   updatedAt          DateTime             @updatedAt
 
-  // Drives the renewal sweep
   @@index([status, currentPeriodEnd])
   @@index([planId])
 }
 
-// One row per billing period. `chargeRef` is derived deterministically from
-// (storeId, periodStart) so a retried sweep can never charge a vendor twice;
-// retries of the same period reuse the row and bump `attempts`.
 model SubscriptionCharge {
   id             String       @id @default(auto()) @map("_id") @db.ObjectId
   subscriptionId String       @db.ObjectId
@@ -731,23 +512,18 @@ model SubscriptionCharge {
 
   amountMinor    Int
   currency       String       @default("USD")
-  // How the period was funded. creditMinor + walletMinor == amountMinor when
-  // the charge is PAID; a period can be part-credit, part-wallet.
   creditMinor    Int          @default(0)
   walletMinor    Int          @default(0)
   periodStart    DateTime
   periodEnd      DateTime
 
-  status         String       @default("PENDING") // PENDING, PAID, FAILED
-  failureCode    String?                          // INSUFFICIENT_BALANCE, UNREACHABLE, ...
+  status         String       @default("PENDING")
+  failureCode    String?
   failureReason  String?
 
-  chargeRef      String       @unique             // sub_<storeId>_<periodStart ISO>
-  // Wallet attempts made for this period. The row stays one per period; each
-  // retry gets its own wallet idempotency key and credit reference from this,
-  // so a declined attempt is never replayed as the answer to the next one.
+  chargeRef      String       @unique
   attempts       Int          @default(0)
-  walletRef      String?                          // wallet-side reference once charged
+  walletRef      String?
   chargedAt      DateTime?
 
   createdAt      DateTime     @default(now())
@@ -757,21 +533,15 @@ model SubscriptionCharge {
   @@index([status])
 }
 
-// ============================================
-// REPORTS
-// With money off-platform, de-listing is the only enforcement lever the
-// platform has. Buyers flag, admins act.
-// ============================================
-
 model Report {
   id         String    @id @default(auto()) @map("_id") @db.ObjectId
-  reporterId String?                       // null = anonymous visitor
-  targetType String                        // LISTING, STORE, MALL, REVIEW
+  reporterId String?
+  targetType String
   targetId   String    @db.ObjectId
-  reason     String                        // SCAM, PROHIBITED, MISLEADING, MISCATEGORISED, OTHER
+  reason     String
   details    String?
 
-  status     String    @default("OPEN")    // OPEN, REVIEWING, ACTIONED, DISMISSED
+  status     String    @default("OPEN")
   reviewedBy String?
   reviewedAt DateTime?
   actionNote String?
@@ -782,18 +552,10 @@ model Report {
   @@index([targetType, targetId])
 }
 
-// ============================================
-// CHAT
-// The primary contact channel. Buyers start a thread from a listing; vendors
-// reply. Everything the platform sells to vendors depends on this being used:
-// inquiry counts justify the subscription, response rate is the trust signal
-// shown to buyers, and a replied-to thread is what verifies a review.
-// ============================================
-
 enum ConversationStatus {
   OPEN
   ARCHIVED
-  BLOCKED   // admin action after a report
+  BLOCKED
 }
 
 enum SenderRole {
@@ -804,15 +566,12 @@ enum SenderRole {
 model Conversation {
   id            String             @id @default(auto()) @map("_id") @db.ObjectId
 
-  // Threads are per listing so a vendor knows what is being asked about. Kept
-  // nullable and SetNull so deleting a listing does not destroy the history —
-  // the buyer's messages and the vendor's response record survive it.
   listingId     String?            @db.ObjectId
   listing       Product?           @relation(fields: [listingId], references: [id], onDelete: SetNull)
 
   storeId       String             @db.ObjectId
   store         Store              @relation(fields: [storeId], references: [id], onDelete: Cascade)
-  buyerId       String                                // UserProfile.userId
+  buyerId       String
 
   status        ConversationStatus @default(OPEN)
 
@@ -820,8 +579,6 @@ model Conversation {
   buyerUnread   Int                @default(0)
   vendorUnread  Int                @default(0)
 
-  // Set on the vendor's first reply. Feeds Store.responseRate and
-  // avgResponseMins, and gates review verification.
   vendorFirstReplyAt DateTime?
 
   messages      Message[]
@@ -829,8 +586,6 @@ model Conversation {
   createdAt     DateTime           @default(now())
   updatedAt     DateTime           @updatedAt
 
-  // One thread per buyer per listing — a buyer asking again continues the
-  // existing conversation instead of fragmenting the vendor's inbox.
   @@unique([listingId, buyerId])
   @@index([storeId, lastMessageAt])
   @@index([buyerId, lastMessageAt])
@@ -847,14 +602,31 @@ model Message {
   body           String
   attachments    Json         @default("[]")
 
-  // Whether the body looks like it contains a phone number or email. Recorded
-  // rather than acted on: moving buyers off-platform costs the platform its
-  // response-rate signal, its review anchor and its evidence of value, so the
-  // behaviour is worth measuring before deciding a policy.
   hasContactInfo Boolean      @default(false)
 
   readAt         DateTime?
   createdAt      DateTime     @default(now())
 
   @@index([conversationId, createdAt])
+}
+
+model HeroSlide {
+  id          String   @id @default(auto()) @map("_id") @db.ObjectId
+  title       String
+  eyebrow     String?
+  body        String?
+  actionLabel String
+  actionHref  String
+
+  image       String
+  imageAlt    String   @default("")
+  imageFocus  String   @default("center")
+
+  sortOrder   Int      @default(0)
+  isActive    Boolean  @default(true)
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([isActive, sortOrder])
 }
