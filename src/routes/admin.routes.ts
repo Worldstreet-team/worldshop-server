@@ -36,8 +36,8 @@ router.put('/categories/:id/attributes/order', adminCategoryController.reorderAt
 router.patch('/categories/:id/attributes/:attributeId', adminCategoryController.updateAttribute);
 router.delete('/categories/:id/attributes/:attributeId', adminCategoryController.deleteAttribute);
 
-router.post('/upload/images', uploadProductImages, handleMulterError, uploadController.uploadImages);
-router.delete('/upload/images', uploadController.deleteImages);
+router.post('/upload/images', uploadProductImages, handleMulterError, uploadController.adminUploadImages);
+router.delete('/upload/images', uploadController.adminDeleteImages);
 
 router.use('/hero-slides', adminHeroRoutes);
 

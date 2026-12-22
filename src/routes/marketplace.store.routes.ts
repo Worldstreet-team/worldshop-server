@@ -32,8 +32,8 @@ router.post('/me/subscription/resume', requireAuth, storeController.resumeMySubs
 const listings = Router();
 listings.use(requireAuth, requireStore);
 
-listings.post('/upload/images', uploadListingImages, handleMulterError, uploadController.uploadImages);
-listings.delete('/upload/images', uploadController.deleteImages);
+listings.post('/upload/images', uploadListingImages, handleMulterError, uploadController.uploadOwnImages);
+listings.delete('/upload/images', uploadController.deleteOwnImages);
 
 listings.get('/form-spec', listingController.formSpec);
 listings.get('/', listingController.listMine);

@@ -38,9 +38,9 @@ router.post(
   requireMall,
   uploadListingImages,
   handleMulterError,
-  uploadController.uploadImages,
+  uploadController.uploadOwnImages,
 );
-router.delete('/me/upload/images', requireAuth, requireMall, uploadController.deleteImages);
+router.delete('/me/upload/images', requireAuth, requireMall, uploadController.deleteOwnImages);
 
 router.put(
   '/me/featured',
@@ -78,8 +78,8 @@ router.post(
 const listings = Router({ mergeParams: true });
 listings.use(requireAuth, requireMall, requireSubstore);
 
-listings.post('/upload/images', uploadListingImages, handleMulterError, uploadController.uploadImages);
-listings.delete('/upload/images', uploadController.deleteImages);
+listings.post('/upload/images', uploadListingImages, handleMulterError, uploadController.uploadOwnImages);
+listings.delete('/upload/images', uploadController.deleteOwnImages);
 
 listings.get('/form-spec', listingController.formSpec);
 listings.get('/', listingController.listMine);

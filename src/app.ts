@@ -22,7 +22,7 @@ import globalErrorHandler from './middlewares/errorHandler';
 import { healthCheck } from './utils/health';
 import { connectDatabase } from './configs/prismaConfig';
 import { rateLimiter } from './configs/rateLimitConfig';
-import { CLIENT_URL, NODE_ENV } from './configs/envConfig';
+import { CLIENT_URL, IS_PROD } from './configs/envConfig';
 import { USE_LOCAL_UPLOADS, LOCAL_UPLOAD_DIR } from './utils/localUploads';
 
 import './configs/sentryConfig';
@@ -37,7 +37,7 @@ app.use(rateLimiter);
 
 const allowedOrigins = [
   CLIENT_URL || 'https://shop.worldstreetgold.com',
-  ...(NODE_ENV !== 'production' ? ['http://localhost:5173', 'http://localhost:3000'] : []),
+  ...(IS_PROD ? [] : ['http://localhost:5173', 'http://localhost:3000']),
 ].filter(Boolean) as string[];
 
 app.use(cors({

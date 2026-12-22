@@ -1,7 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import rateLimit from 'express-rate-limit';
 import { globalLog } from '../configs/loggerConfig';
-import { NODE_ENV } from '../configs/envConfig';
+import { IS_PROD, NODE_ENV } from '../configs/envConfig';
 
 export const createDynamicRateLimiter = (authenticatedMax: number, guestMax: number) => {
   return rateLimit({
@@ -10,9 +10,9 @@ export const createDynamicRateLimiter = (authenticatedMax: number, guestMax: num
       const isAuthenticated = req.headers.authorization || req.headers['x-auth-token'];
       
       if (isAuthenticated) {
-        return NODE_ENV === 'production' ? authenticatedMax : authenticatedMax * 10;
+        return IS_PROD ? authenticatedMax : authenticatedMax * 10;
       }
-      return NODE_ENV === 'production' ? guestMax : guestMax * 10;
+      return IS_PROD ? guestMax : guestMax * 10;
     },
     message: {
       status: 'error',
@@ -46,7 +46,7 @@ export const skipRateLimitFor = (paths: string[]) => {
       return next();
     }
     
-    if (NODE_ENV !== 'production' && (req.ip === '127.0.0.1' || req.ip === '::1')) {
+    if (!IS_PROD && (req.ip === '127.0.0.1' || req.ip === '::1')) {
       return next();
     }
     

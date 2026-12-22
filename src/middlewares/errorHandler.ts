@@ -1,4 +1,4 @@
-import { NODE_ENV } from '../configs/envConfig';
+import { IS_PROD } from '../configs/envConfig';
 import { Request, Response, NextFunction } from 'express';
 import { globalLog } from '../configs/loggerConfig';
 
@@ -29,5 +29,5 @@ export default (err: CustomError, _req: Request, res: Response, _next: NextFunct
     err.message = err.message;
     err.status = err.statusCode >= 400 && err.statusCode < 500 ? 'fail' : 'error';
 
-    NODE_ENV === 'prod' ? sendProdError(err, res) : sendDevError(err, res);
+    IS_PROD ? sendProdError(err, res) : sendDevError(err, res);
 };
